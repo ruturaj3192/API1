@@ -127,6 +127,7 @@ function nextWave() {
   const grunts = 2 + Math.floor(wave * 1.2), fast = wave >= 2 ? Math.floor(wave / 2) : 0;
   for (let i = 0; i < grunts; i++) spawnQ.push('grunt');
   for (let i = 0; i < fast; i++) spawnQ.push('fast');
+  if (wave >= 4) for (let i = 0; i < Math.floor((wave - 1) / 3); i++) spawnQ.push('brute');
   if (boss) spawnQ = ['boss'].concat(spawnQ.slice(0, Math.floor(wave / 2)));
   spawnQ.sort(() => Math.random() - 0.5);
   if (boss) { spawnQ = spawnQ.filter(t => t !== 'boss'); spawnQ.unshift('boss'); }
@@ -136,13 +137,21 @@ function nextWave() {
 const TYPES = {
   grunt: { hp: 3, speed: 95, wind: 0.5, range: 68, dmg: 10, scale: 1, body: '#241822', scarf: '#d43b3b', cd: [0.9, 1.8], pts: 100 },
   fast:  { hp: 2, speed: 185, wind: 0.3, range: 62, dmg: 8, scale: 0.95, body: '#16241f', scarf: '#3ad17a', cd: [0.5, 1.1], pts: 150 },
+  brute: { hp: 8, speed: 70, wind: 0.75, range: 78, dmg: 26, scale: 1.25, body: '#2a1a2e', scarf: '#b85cff', cd: [1.0, 1.8], pts: 400, armor: true },
   boss:  { hp: 22, speed: 105, wind: 0.6, range: 100, dmg: 22, scale: 1.45, body: '#2a2212', scarf: '#ffcf3a', cd: [0.6, 1.2], pts: 1500 },
 };
 function spawnEnemy(type) {
   const T = TYPES[type], side = Math.random() < 0.5 ? -1 : 1;
+  const d = wave - 1;                                   // difficulty ramps every wave
   const e = {
     kind: 'enemy', type, T, x: side < 0 ? -40 : W + 40, y: GROUND, vx: 0, vy: 0, face: -side,
-    hp: T.hp + (type === 'boss' ? wave * 2 : 0), r: 14 * T.scale, st: 'walk', t: 0, cd: rnd(0.5, 1.2), hurtT: 0, hitDone: false,
+    spd: 1 + Math.min(0.65, d * 0.055),                 // faster movement
+    windMul: Math.max(0.5, 1 - d * 0.035),              // shorter attack telegraph
+    cdMul: Math.max(0.35, 1 - d * 0.05),                // attacks more often
+    dmgMul: 1 + Math.min(1.2, d * 0.06),                // hits harder
+    chain: Math.min(0.6, Math.max(0, (wave - 4) * 0.1)),// chance to follow up with a 2nd strike
+    ranged: type === 'grunt' && wave >= 6 && Math.random() < 0.3,
+    hp: T.hp + (type === 'boss' ? wave * 2 : Math.floor(d / 3)), r: 14 * T.scale, st: 'walk', t: 0, cd: rnd(0.5, 1.2), hurtT: 0, hitDone: false,
     run: 0, ground: true, fade: 0, spin: 0, hold: Math.random() < 0.4, shootCd: rnd(2, 4),
   };
   e.maxHp = e.hp; enemies.push(e);
@@ -164,7 +173,7 @@ function floater(x, y, text, color = '#fff', size = 16) { floaters.push({ x, y, 
 function addMeter(n) { player.meter = Math.min(100, player.meter + n); }
 function damageEnemy(e, dmg, dir, kb, launch = 0) {
   e.hp -= dmg;
-  const armor = e.type === 'boss' && (e.st === 'windup' || e.st === 'strike');
+  const armor = (e.type === 'boss' || e.T.armor) && (e.st === 'windup' || e.st === 'strike');
   if (!armor) { e.st = 'hurt'; e.t = 0.3; e.hurtT = 0.3; e.vx = dir * kb; e.vy = -launch; e.ground = launch ? false : e.ground; }
   else e.vx = dir * kb * 0.2;
   combo++; comboT = 2.2; addMeter(dmg * 4);
@@ -231,7 +240,7 @@ function update(dt) {
 
   // spawning
   if (state === 'play') {
-    if (spawnQ.length) { spawnT -= dt; if (spawnT <= 0 && enemies.filter(e => e.st !== 'dead').length < 5) { spawnEnemy(spawnQ.shift()); spawnT = rnd(0.8, 2); } }
+    if (spawnQ.length) { spawnT -= dt; if (spawnT <= 0 && enemies.filter(e => e.st !== 'dead').length < Math.min(9, 5 + Math.floor(wave / 3))) { spawnEnemy(spawnQ.shift()); spawnT = rnd(0.8, 2); } }
     else if (!enemies.some(e => e.st !== 'dead')) { if (banner <= 0) nextWave(); }
   }
   updateEnemies(dt);
@@ -353,20 +362,21 @@ function updateEnemies(dt) {
     if (e.st === 'walk') {
       e.face = sign(dx);
       const want = e.hold && attackers >= 1 ? 150 : T.range - 14;
-      if (adx > want) { e.x += e.face * T.speed * dt; e.run += dt * 12; }
+      if (adx > want) { e.x += e.face * T.speed * e.spd * dt; e.run += dt * 12; }
       else if (adx < want - 40) { e.x -= e.face * T.speed * 0.5 * dt; }
       if (e.type === 'fast' && e.ground && adx < 200 && Math.random() < dt * 0.8) { e.vy = -520; e.ground = false; }
-      if (e.type === 'boss' && adx > 260 && e.shootCd <= 0) {
-        e.st = 'windup'; e.t = 0.5; e.shoot = true; e.shootCd = rnd(3, 5); e.face = sign(dx);
-      } else if (adx < T.range + 12 && e.cd <= 0 && attackers < (e.type === 'boss' ? 3 : 2) && p.st !== 'dead') {
-        e.st = 'windup'; e.t = T.wind; e.shoot = false; e.hitDone = false;
+      if ((e.type === 'boss' || e.ranged) && adx > 260 && e.shootCd <= 0) {
+        e.st = 'windup'; e.t = 0.5 * e.windMul; e.shoot = true; e.shootCd = e.ranged ? rnd(3, 5) : rnd(3, 5) * e.cdMul; e.face = sign(dx);
+      } else if (adx < T.range + 12 && e.cd <= 0 && attackers < (e.type === 'boss' ? 3 : 2) + Math.min(2, Math.floor(wave / 5)) && p.st !== 'dead') {
+        e.st = 'windup'; e.t = T.wind * e.windMul; e.shoot = false; e.hitDone = false;
       }
       e.x = clamp(e.x, -80, W + 80);
     } else if (e.st === 'windup') {
       e.t -= dt; e.vx *= 0.8; if (!e.shoot) e.face = sign(dx);
       if (e.t <= 0) {
         if (e.shoot) {
-          for (let i = -1; i <= 1; i++) projs.push({ owner: 'e', x: e.x + e.face * 40, y: e.y - 60 + i * 26, vx: e.face * 420, rot: 0, life: 3, dmg: 10 });
+          const n = e.type === 'boss' ? 1 : 0;
+          for (let i = -n; i <= n; i++) projs.push({ owner: 'e', x: e.x + e.face * 40, y: e.y - 60 + i * 26, vx: e.face * (420 + wave * 12), rot: 0, life: 3, dmg: 10 * e.dmgMul });
           sfx.star(); e.st = 'recover'; e.t = 0.6;
         } else { e.st = 'strike'; e.t = 0.14; sfx.swing(); e.x += e.face * 18; e.hitDone = false; }
       }
@@ -375,11 +385,14 @@ function updateEnemies(dt) {
       if (!e.hitDone) {
         e.hitDone = true;
         const rdx = (p.x - e.x) * e.face;
-        if (rdx > -20 && rdx < T.range + 24 && Math.abs(p.y - e.y) < 70) hurtPlayer(T.dmg, e);
+        if (rdx > -20 && rdx < T.range + 24 && Math.abs(p.y - e.y) < 70) hurtPlayer(T.dmg * e.dmgMul, e);
       }
-      if (e.t <= 0) { e.st = 'recover'; e.t = e.type === 'boss' ? 0.55 : 0.45; }
+      if (e.t <= 0) {
+        if (!e.chained && Math.random() < e.chain) { e.chained = true; e.st = 'windup'; e.t = 0.2 + 0.1 * e.windMul; e.face = sign(dx); e.shoot = false; }   // follow-up strike
+        else { e.chained = false; e.st = 'recover'; e.t = (e.type === 'boss' ? 0.55 : 0.45) * Math.max(0.6, e.windMul); }
+      }
     } else if (e.st === 'recover') {
-      e.t -= dt; if (e.t <= 0) { e.st = 'walk'; e.cd = rnd(T.cd[0], T.cd[1]); }
+      e.t -= dt; if (e.t <= 0) { e.st = 'walk'; e.cd = rnd(T.cd[0], T.cd[1]) * e.cdMul; }
     }
   }
   // separation
