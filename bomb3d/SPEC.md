@@ -482,3 +482,9 @@ The 💣 **Bomb guide** (🎒 menu) shows all 10 levels (the ones you've met) an
 - Sort chips: ⭐ XP level, 🏁 levels beaten, 🫧 people rescued, ⏱️ best Survival time. Top 3 get 🥇🥈🥉, your row is highlighted, trophies show as 🏆.
 - Friends need **Contributor** access to the shared game to appear; viewers can read the board but not join it.
 - In the offline app (no claude.ai), the All-time tab shows your own best scores with a note.
+
+## Big pack 5
+- **📅 Daily challenge** (Game modes, and the 🎒 menu): one level per day, picked from the date so everyone gets the same map, level and twist (mega / cluster / magnet / balloon bombs, +3 bomb levels, or a bomb storm every wave). Score = 25 per person rescued + 100 per wave + 500 for a win + coins earned. Your best today is saved and sent to the leaderboard (`dd`/`ds` fields on your `scores` row). The leaderboard has a **📅 Today** chip that shows only today's scores. "Try again" replays the same challenge.
+- **🐉 Dragons** (🎒 menu): buy a dragon egg for 600 coins, then play 2 rounds (win or lose) to hatch it (5 random colours). In a city level the 🐉 button summons it: hold Jump to fly up, F / 💣 drops bombs (they smash the Bomb King's robots; a robot raid arrives when you take off), E / 🐉 lands (parachute if high).
+- **💥 Bomb Royale** (Game modes): you plus 7 bots on the current map. After 6 seconds the red safe circle shrinks over 95 seconds; most bombs fall outside it, and standing outside hurts. Last one standing wins.
+- **🤖 Giant mech battle** (Game modes): in a far-away arena you pilot a blue mech against the Bomb King's Mega-Bot (220 HP, punches and bomb volleys, angrier below half health). Jump = stomp (hits when close), F / 🚀 = homing rockets, E / 🛡️ = 3-second shield (9 s cooldown). Your mech has 100 HP.
