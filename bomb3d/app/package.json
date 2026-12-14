@@ -2,12 +2,14 @@
   "name": "bomb3d-simulator",
   "version": "1.0.0",
   "private": true,
-  "description": "Bomb 3D Simulator as an iPhone and iPad app (Capacitor).",
+  "description": "Bomb 3D Simulator as an iPhone, iPad and Android app (Capacitor).",
   "scripts": {
     "build": "python3 build.py",
-    "ios": "python3 build.py && npx cap sync ios && npx cap open ios"
+    "ios": "python3 build.py && npx cap sync ios && npx cap open ios",
+    "android": "python3 build.py && npx cap sync android && npx cap open android"
   },
   "dependencies": {
+    "@capacitor/android": "6.2.0",
     "@capacitor/core": "6.2.0",
     "@capacitor/ios": "6.2.0"
   },

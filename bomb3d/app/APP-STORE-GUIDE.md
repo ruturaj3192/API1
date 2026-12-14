@@ -1,6 +1,6 @@
 # Putting Bomb 3D Simulator on the App Store
 
-This folder turns the game into a real iPhone and iPad app. Everything that can be prepared ahead of time is already here. The last steps need a grown-up, because Apple requires:
+This folder turns the game into a real iPhone and iPad app. (For Android and Google Play, see `GOOGLE-PLAY-GUIDE.md`.) Everything that can be prepared ahead of time is already here. The last steps need a grown-up, because Apple requires:
 
 - an **Apple Developer account** (sign up at developer.apple.com; it costs $99 a year and the account holder must be 18+)
 - a **Mac** with **Xcode** (free from the Mac App Store) and **Node.js** (free from nodejs.org)
