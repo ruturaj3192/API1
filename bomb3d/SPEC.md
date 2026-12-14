@@ -488,3 +488,16 @@ The 💣 **Bomb guide** (🎒 menu) shows all 10 levels (the ones you've met) an
 - **🐉 Dragons** (🎒 menu): buy a dragon egg for 600 coins, then play 2 rounds (win or lose) to hatch it (5 random colours). In a city level the 🐉 button summons it: hold Jump to fly up, F / 💣 drops bombs (they smash the Bomb King's robots; a robot raid arrives when you take off), E / 🐉 lands (parachute if high).
 - **💥 Bomb Royale** (Game modes): you plus 7 bots on the current map. After 6 seconds the red safe circle shrinks over 95 seconds; most bombs fall outside it, and standing outside hurts. Last one standing wins.
 - **🤖 Giant mech battle** (Game modes): in a far-away arena you pilot a blue mech against the Bomb King's Mega-Bot (220 HP, punches and bomb volleys, angrier below half health). Jump = stomp (hits when close), F / 🚀 = homing rockets, E / 🛡️ = 3-second shield (9 s cooldown). Your mech has 100 HP.
+
+## Big pack 6
+- **🗺️ Places** (🎒 menu; only during a normal city level): teleports to the Bomb mine, Bomb factory, Boomtopia Zoo or Mega obby. Each has a green exit back to the city.
+- **⛏️ Bomb mine**: a 9×9×3 pit of blocks. Press E / Blast to drop a small bomb (1.1 s fuse) that breaks blocks around it. Gems (ruby, sapphire, emerald, gold, diamond; rarer deeper) give coins and are counted in `save.gems`. The treasure chest at the bottom gives coins + XP and reveals the code MINER, then you are lifted back to the top. The mine refills each visit.
+- **🏭 Bomb factory** (🎒): buy up to 10 machines (300 → 6,000 coins). Each makes 3 coins a minute, even while the game is closed (up to 2 hours' worth). Collect in the panel or on the gold pad in the factory, where you can watch the conveyor belts.
+- **🦁 Boomtopia Zoo** (🎒): buy penguins, monkeys, lions, giraffes, elephants and pandas (400 → 2,000). Visitors pay 2-8 coins a minute per animal (same idle rules). Animals roam their pens, and visitors walk the paths.
+- **🧗 Mega obby**: a sky course of 30 parts (platforms, jump pads, vanishing blocks, moving platforms, spinning bars, lava strips) with 4 checkpoints, a timer and a best time (`save.obbyBest`). Falling sends you back to your last checkpoint.
+- **🌪️ Disaster survival** (Game modes): 4 rounds of 22 s in random order: tornado (pulls and flings), earthquake (tiles crumble), tsunami (jump over the waves) and meteor shower. You play with 5 bots. Survive all 4 to win.
+- **👹 Boss rush** (Game modes): all 8 bosses in a row with no healing between fights. A win earns a trophy.
+- **🚀 Space dogfight** (Game modes): fly a spaceship over the moon and shoot down 3 waves of UFOs (12 in all). Lasers aim at a UFO in front of you. The UFOs fire red orbs at you.
+- **🏁 Dragon races** (🐉 panel): race 3 AI dragons through 10 rings over the islands. You need a hatched dragon.
+- **🎁 Secret codes** (🎒): BOOM2026, GOLDRUSH, BACONHAIR, DRAGONFIRE, PHOENIX, plus hidden ones: SKYHIGH (sign on the tallest building), MOUNTAINTOP (Snowy Mountain summit) and MINER (mine chest). Each code works once.
+- **🥷 Ninja dojo** (🎒): learn Smoke bomb (300; bombs can't aim at you for 3.5 s), Shuriken (500; 3 stars that pop bombs and smash robots) or Ninja dash (800; a fast safe dash). Use the equipped move with 🥷 or V.
