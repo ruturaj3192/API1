@@ -162,6 +162,8 @@ addEventListener('keydown', e => {
   const a = KEYMAP[e.code];
   if (a) { e.preventDefault(); if (!e.repeat) setAction(a, true); }
   initAudio();
+  if (state === 'title' && e.code === 'KeyT') { newGame(true); return; }
+  if (TRAIN_KEYS[e.code] && !e.repeat) trainAction(TRAIN_KEYS[e.code]);
   if (state !== 'play' && (e.code === 'Enter' || (a && a !== 'mute' && a !== 'pause'))) startIfNeeded();
 });
 addEventListener('keyup', e => { const a = KEYMAP[e.code]; if (a) setAction(a, false); });
@@ -173,7 +175,8 @@ const BTN = [
   { a: 'block', x: 600, y: 548, r: 34, t: 'BLOCK' }, { a: 'special', x: 590, y: 450, r: 30, t: 'SHADOW' },
 ];
 const UIBTN = [{ id: 'pause', x: 866, y: 118, r: 22 }, { id: 'mute', x: 866, y: 166, r: 22 }];
-const PAUSE_ITEMS = [{ id: 'resume', x: 450, y: 250, w: 260, h: 52, t: 'RESUME' }, { id: 'restart', x: 450, y: 320, w: 260, h: 52, t: 'RESTART' }, { id: 'sound', x: 450, y: 390, w: 260, h: 52, t: '' }];
+const PAUSE_ITEMS = [{ id: 'resume', x: 450, y: 235, w: 260, h: 52, t: 'RESUME' }, { id: 'restart', x: 450, y: 300, w: 260, h: 52, t: 'RESTART' }, { id: 'sound', x: 450, y: 365, w: 260, h: 52, t: '' }, { id: 'menu', x: 450, y: 430, w: 260, h: 52, t: 'MAIN MENU' }];
+const TITLE_BTNS = [{ id: 'fight', x: 450, y: 440, w: 320, h: 50, t: 'FIGHT' }, { id: 'train', x: 450, y: 500, w: 320, h: 50, t: 'TRAINING GROUND' }];
 let usingTouch = false;
 const joy = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
 const pointers = new Map();
@@ -184,13 +187,18 @@ glc.addEventListener('pointerdown', e => {
   e.preventDefault(); glc.focus(); initAudio();
   if (e.pointerType === 'touch') usingTouch = true;
   const p = logical(e);
+  if (state === 'title') {
+    const hit = TITLE_BTNS.find(b => Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.y - b.y) < b.h / 2);
+    newGame(hit ? hit.id === 'train' : false); return;
+  }
   if (state !== 'play') { startIfNeeded(); return; }
   if (paused) {
     for (const it of PAUSE_ITEMS) if (Math.abs(p.x - it.x) < it.w / 2 && Math.abs(p.y - it.y) < it.h / 2) {
-      if (it.id === 'resume') togglePause(); else if (it.id === 'restart') { paused = false; newGame(); } else toggleMute();
+      if (it.id === 'resume') togglePause(); else if (it.id === 'restart') { const t = training; paused = false; if (ac) ac.resume(); newGame(t); } else if (it.id === 'menu') goTitle(); else toggleMute();
     }
     return;
   }
+  if (training) for (const b of TRAIN_BTNS) if (p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h) { trainAction(b.id); return; }
   for (const u of UIBTN) if (Math.hypot(p.x - u.x, p.y - u.y) < u.r + 8) { u.id === 'pause' ? togglePause() : toggleMute(); return; }
   try { glc.setPointerCapture(e.pointerId); } catch (er) {}
   if (usingTouch && e.pointerType === 'touch') {
@@ -360,6 +368,12 @@ function animateNinja(o, t, dt) {
   for (const m of r.mats) if (m !== r.sm) m.emissive.setHex(em);
 }
 
+// training ground extras: distance rings + your slash range
+const trainDeco = new THREE.Group(); trainDeco.visible = false; scene.add(trainDeco);
+for (const r of [3, 6, 9, 12]) { const rg = new THREE.Mesh(new THREE.RingGeometry(r - 0.04, r + 0.04, 64), new THREE.MeshBasicMaterial({ color: 0x6ad17a, transparent: true, opacity: 0.3 })); rg.rotation.x = -Math.PI / 2; rg.position.y = 0.04; trainDeco.add(rg); }
+for (let i = 0; i < 8; i++) { const ln = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 12), new THREE.MeshBasicMaterial({ color: 0x6ad17a, transparent: true, opacity: 0.15 })); ln.rotation.x = -Math.PI / 2; ln.rotation.z = i / 8 * Math.PI; ln.position.y = 0.04; trainDeco.add(ln); }
+const rangeRing = new THREE.Mesh(new THREE.RingGeometry(2.85, 2.97, 48), new THREE.MeshBasicMaterial({ color: 0x5ad1ff, transparent: true, opacity: 0.6, depthWrite: false })); rangeRing.rotation.x = -Math.PI / 2; rangeRing.visible = false; scene.add(rangeRing);
+
 // ---------- particles / projectiles / trails ----------
 const PGEO = new THREE.BoxGeometry(0.09, 0.09, 0.09), pool = [];
 for (let i = 0; i < 240; i++) { const m = new THREE.Mesh(PGEO, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false })); m.visible = false; scene.add(m); pool.push({ m, life: 0, max: 1, vx: 0, vy: 0, vz: 0, g: 0 }); }
@@ -394,14 +408,39 @@ function addTrail(x, y, z, yaw, stage, color = 0xcfc8ff) {
 
 // ---------- game state ----------
 let state = 'title', paused = false, player, enemies = [], projs = [], floaters = [], trails = [];
+let training = false, trainLevel = 1, god = true, inf = true;
+const stats = { hits: 0, total: 0, last: 0, maxCombo: 0, log: [] };
 let wave = 0, score = 0, combo = 0, comboT = 0, best = +store.get('shadowBest') || 0;
 let shake = 0, hitStop = 0, banner = 0, bannerText = '', time = 0, spawnQ = [], spawnT = 0, darken = 0, flashFx = 0, overT = 0;
 
 function startIfNeeded() {
   initAudio();
   if (state === 'over' && overT < 0.6) return;
-  if (state !== 'play') newGame();
+  if (state !== 'play') newGame(state === 'over' ? training : false);
 }
+function goTitle() {
+  clearWorld(); resetPlayer(player); training = false; state = 'title'; paused = false; wave = 0; if (ac) ac.resume();
+  for (const k in press) press[k] = false;
+}
+function resetStats() { stats.hits = 0; stats.total = 0; stats.last = 0; stats.maxCombo = 0; stats.log = []; }
+function trainSpawn(type) {
+  if (enemies.filter(e => e.st !== 'dead').length >= 10) return;
+  const p = player, a = p.face + rnd(-0.7, 0.7), d = 5.5 + rnd(0, 2.5);
+  const q = { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d }; clampArena(q, ARENA - 1);
+  spawnEnemy(type, q.x, q.z);
+}
+function trainAction(id) {
+  if (!training || state !== 'play' || paused) return;
+  if (['dummy', 'grunt', 'fast', 'brute', 'boss'].includes(id)) trainSpawn(id);
+  else if (id === 'clear') { for (const e of enemies) { scene.remove(e.rig.g); e.rig.mats.forEach(m => m.dispose()); } enemies = []; for (const s of projs) scene.remove(s.mesh); projs = []; }
+  else if (id === 'lvlDown' || id === 'lvlUp') { trainLevel = clamp(trainLevel + (id === 'lvlUp' ? 1 : -1), 1, 20); wave = trainLevel; floater(player.x, 3, player.z, 'LEVEL ' + trainLevel + ' (affects new enemies)', '#9fe', 16); }
+  else if (id === 'god') god = !god;
+  else if (id === 'inf') inf = !inf;
+  else if (id === 'reset') { resetStats(); player.x = 0; player.z = 6; player.hp = player.maxHp; player.meter = 0; combo = 0; }
+}
+const TRAIN_BTNS = [['dummy', '1  Dummy'], ['grunt', '2  Grunt'], ['fast', '3  Fast'], ['brute', '4  Brute'], ['boss', '5  Boss'], ['clear', '0  Clear all'], ['lvlDown', '[  Level -'], ['lvlUp', ']  Level +'], ['god', 'G  God mode'], ['inf', 'I  Infinite'], ['reset', 'R  Reset']]
+  .map(([id, t], i) => ({ id, t, x: 12, y: 96 + i * 27, w: 112, h: 24 }));
+const TRAIN_KEYS = { Digit1: 'dummy', Digit2: 'grunt', Digit3: 'fast', Digit4: 'brute', Digit5: 'boss', Digit0: 'clear', Backspace: 'clear', BracketLeft: 'lvlDown', Minus: 'lvlDown', BracketRight: 'lvlUp', Equal: 'lvlUp', KeyG: 'god', KeyI: 'inf', KeyR: 'reset' };
 function togglePause() {
   if (state !== 'play') return;
   paused = !paused;
@@ -431,11 +470,11 @@ function clearWorld() {
   enemies = []; projs = []; trails = []; floaters = []; spawnQ = [];
   for (const q of pool) { q.life = 0; q.m.visible = false; }
 }
-function newGame() {
-  clearWorld(); resetPlayer(player);
+function newGame(train = false) {
+  training = train; clearWorld(); resetPlayer(player); resetStats(); if (train) { trainLevel = 1; god = true; inf = true; }
   state = 'play'; paused = false; score = 0; wave = 0; combo = 0; comboT = 0; time = 0; hitStop = 0; darken = 0; overT = 0;
   camYaw = 0; for (const k in press) press[k] = false;
-  nextWave();
+  if (training) { wave = 1; banner = 3; bannerText = 'TRAINING GROUND'; } else nextWave();
 }
 function nextWave() {
   wave++; sfx.wave();
@@ -455,19 +494,20 @@ const TYPES = {
   grunt: { hp: 3, speed: 2.7, wind: 0.5, range: 2.1, dmg: 10, scale: 1, body: 0x4a2a3a, scarf: 0xff4a4a, cd: [0.9, 1.8], pts: 100 },
   fast:  { hp: 2, speed: 5.0, wind: 0.3, range: 1.9, dmg: 8, scale: 0.95, body: 0x244a3a, scarf: 0x3ad17a, cd: [0.5, 1.1], pts: 150 },
   brute: { hp: 8, speed: 2.0, wind: 0.75, range: 2.5, dmg: 26, scale: 1.25, body: 0x4a2a56, scarf: 0xb85cff, cd: [1.0, 1.8], pts: 400, armor: true },
+  dummy: { hp: 1e9, speed: 0, wind: 1, range: 2, dmg: 0, scale: 1, body: 0x8a6a3a, scarf: 0xe8e0c8, cd: [9, 9], pts: 0 },
   boss:  { hp: 22, speed: 3.0, wind: 0.6, range: 3.1, dmg: 22, scale: 1.5, body: 0x5a4618, scarf: 0xffcf3a, cd: [0.6, 1.2], pts: 1500 },
 };
-function spawnEnemy(type) {
+function spawnEnemy(type, sx, sz) {
   const T = TYPES[type], a = rnd(0, 6.283), d = wave - 1;
   const rig = makeNinja(T.body, T.scarf, T.scale); scene.add(rig.g);
   const e = {
-    kind: 'enemy', type, T, rig, seed: rnd(0, 6), x: Math.cos(a) * (ARENA + 1.5), z: Math.sin(a) * (ARENA + 1.5), y: 0, vx: 0, vz: 0, vy: 0, face: 0,
+    kind: 'enemy', type, T, rig, seed: rnd(0, 6), x: sx !== undefined ? sx : Math.cos(a) * (ARENA + 1.5), z: sz !== undefined ? sz : Math.sin(a) * (ARENA + 1.5), y: 0, vx: 0, vz: 0, vy: 0, face: 0,
     spd: 1 + Math.min(0.65, d * 0.055), windMul: Math.max(0.5, 1 - d * 0.035), cdMul: Math.max(0.35, 1 - d * 0.05), dmgMul: 1 + Math.min(1.2, d * 0.06),
     chain: Math.min(0.6, Math.max(0, (wave - 4) * 0.1)), ranged: type === 'grunt' && wave >= 6 && Math.random() < 0.3,
     hp: T.hp + (type === 'boss' ? wave * 2 : Math.floor(d / 3)), r: 0.5 * T.scale, st: 'walk', t: 0, cd: rnd(0.5, 1.2), hurtT: 0, hitDone: false,
     run: 0, ground: true, fade: 0, hold: Math.random() < 0.4, shootCd: rnd(2, 4), shoot: false, orbit: Math.random() < 0.5 ? 1 : -1, inv: 0,
   };
-  e.maxHp = e.hp; e.face = Math.atan2(-e.x, -e.z); enemies.push(e);
+  e.maxHp = e.hp; e.face = sx !== undefined ? Math.atan2(player.x - e.x, player.z - e.z) : Math.atan2(-e.x, -e.z); enemies.push(e);
 }
 const floater = (x, y, z, text, color = '#fff', size = 16) => floaters.push({ x, y, z, text, color, size, life: 1 });
 
@@ -480,6 +520,10 @@ function damageEnemy(e, dmg, dx, dz, kb, launch = 0) {
   else { e.vx = dx * kb * 0.2; e.vz = dz * kb * 0.2; }
   combo++; comboT = 2.2; addMeter(dmg * 4); score += 10 * Math.min(combo, 10);
   spark(e.x, e.y + 1.4 * e.T.scale, e.z, 0xffe9a0);
+  if (training) {
+    stats.hits++; stats.total += dmg * 10; stats.last = dmg * 10; stats.maxCombo = Math.max(stats.maxCombo, combo); stats.log.push({ t: time, d: dmg * 10 });
+    floater(e.x + rnd(-0.3, 0.3), e.y + 2.9 * e.T.scale, e.z, '-' + dmg * 10, dmg >= 2 ? '#ffb84d' : '#fff', dmg >= 2 ? 22 : 16);
+  }
   if (e.hp <= 0) killEnemy(e, dx, dz);
 }
 function killEnemy(e, dx, dz) {
@@ -522,6 +566,7 @@ function hurtPlayer(dmg, from) {
 }
 function checkDead() {
   const p = player;
+  if (training && god && p.hp <= 0) p.hp = 1;
   if (p.hp <= 0 && state === 'play') {
     p.hp = 0; state = 'over'; p.st = 'dead'; p.t = 0; overT = 0; sfx.over();
     if (score > best) { best = score; store.set('shadowBest', best); }
@@ -543,7 +588,7 @@ function update(dt) {
   const p = player;
   if (state === 'play') updatePlayer(dt, p);
   else if (state === 'over') { p.t += dt; p.vx *= 0.9; p.vz *= 0.9; p.x += p.vx * dt; p.z += p.vz * dt; p.vy -= 28 * dt; p.y = Math.max(0, p.y + p.vy * dt); p.fade = Math.min(0.5, p.t * 0.2); }
-  if (state === 'play') {
+  if (state === 'play' && !training) {
     if (spawnQ.length) { spawnT -= dt; if (spawnT <= 0 && enemies.filter(e => e.st !== 'dead').length < Math.min(9, 5 + Math.floor(wave / 3))) { spawnEnemy(spawnQ.shift()); spawnT = rnd(0.8, 2); } }
     else if (!enemies.some(e => e.st !== 'dead') && banner <= 0) nextWave();
   }
@@ -574,6 +619,8 @@ function update(dt) {
 }
 
 function updatePlayer(dt, p) {
+  if (training && god) p.hp = p.maxHp;
+  if (training && inf) { p.meter = 100; p.ammo = 5; }
   p.dashCd -= dt; p.inv -= dt; p.starCd -= dt; p.buf -= dt; p.comboWin -= dt;
   if (p.ammo < 5) { p.ammoT += dt; if (p.ammoT > 2) { p.ammo++; p.ammoT = 0; } }
   const iv = inputVec();
@@ -650,6 +697,7 @@ function updateEnemies(dt) {
     if (state !== 'play') { e.vx *= 0.9; e.vz *= 0.9; continue; }
     const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz) || 0.001, toP = Math.atan2(dx, dz);
     const attackers = enemies.filter(o => o !== e && (o.st === 'windup' || o.st === 'strike')).length;
+    if (e.type === 'dummy') { e.face += angDiff(toP, e.face) * Math.min(1, dt * 4); if (e.st === 'hurt') { e.t -= dt; if (e.t <= 0) e.st = 'walk'; } e.vx *= 0.9; e.vz *= 0.9; continue; }
     if (e.st === 'hurt') { e.t -= dt; e.vx *= 0.9; e.vz *= 0.9; if (e.t <= 0) { e.st = 'walk'; e.cd = rnd(0.2, 0.6); } continue; }
     if (e.st === 'walk') {
       e.face += angDiff(toP, e.face) * Math.min(1, dt * 10);
@@ -701,6 +749,7 @@ function updateEnemies(dt) {
 // ---------- visuals sync + camera ----------
 function syncVisuals(dt) {
   swayBamboo(time);
+  trainDeco.visible = training && state !== 'title'; rangeRing.visible = training && state === 'play'; rangeRing.position.set(player.x, 0.06, player.z);
   const all = [player].concat(enemies);
   for (const o of all) {
     const g = o.rig.g; g.position.set(o.x, o.y, o.z); g.rotation.y = o.face;
@@ -747,23 +796,38 @@ function drawHUD() {
     text('Slash  J (tap 3x for a combo)        Dash  K        Shuriken  L', W / 2, 320, 16, '#ddd');
     text('Block  B or Shift  (tap just before a hit = PARRY)        Shadow Strike  U', W / 2, 350, 16, '#ddd');
     text('Pause  P / Esc        Mute  M        Touch: on-screen controls (landscape works best)', W / 2, 385, 14, '#888');
-    text(usingTouch ? 'TAP TO START' : 'PRESS ANY KEY OR CLICK TO START', W / 2, 470, 26, '#fff');
-    if (best) text('Best: ' + best, W / 2, 510, 16, '#9a96c0');
+    for (const b of TITLE_BTNS) {
+      hctx.fillStyle = b.id === 'fight' ? '#3a2f78' : '#1f4a35'; hctx.fillRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
+      hctx.strokeStyle = b.id === 'fight' ? '#9b8cff' : '#6ad17a'; hctx.lineWidth = 2; hctx.strokeRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
+      text(b.t, b.x, b.y + 8, 22);
+    }
+    text('Enter / any key = FIGHT     T = TRAINING GROUND', W / 2, 545, 14, '#aaa');
+    if (best) text('Best: ' + best, W / 2, 575, 14, '#9a96c0');
     return;
   }
   const p = player;
   // enemy markers
   for (const e of enemies) if (e.st !== 'dead') {
     const s = project(e.x, e.y + 2.5 * e.T.scale, e.z); if (!s) continue;
-    if (e.type !== 'boss') { bar(s.x - 18, s.y, 36, 4, e.hp / e.maxHp, '#ff5a5a'); }
+    if (e.type !== 'boss' && e.type !== 'dummy') { bar(s.x - 18, s.y, 36, 4, e.hp / e.maxHp, '#ff5a5a'); }
     if (e.st === 'windup') text(e.shoot ? '»' : '!', s.x, s.y - 8, 28, '#ff3b3b');
   }
   for (const f of floaters) { const s = project(f.x, f.y, f.z); if (!s) continue; hctx.globalAlpha = Math.min(1, f.life * 1.5); text(f.text, s.x, s.y, f.size, f.color); hctx.globalAlpha = 1; }
   text('HP', 14, 30, 12, '#aaa', 'left'); bar(36, 20, 220, 14, p.hp / p.maxHp, p.hp < 30 ? '#ff4a4a' : '#9b8cff');
   text('SHADOW', 14, 52, 10, '#aaa', 'left'); bar(66, 44, 190, 8, p.meter / 100, p.meter >= 100 && Math.floor(time * 6) % 2 ? '#fff' : '#5ad1ff');
   for (let i = 0; i < 5; i++) { hctx.fillStyle = i < p.ammo ? '#cfd8ff' : '#2a2a3a'; hctx.beginPath(); hctx.arc(46 + i * 20, 72, 6, 0, 7); hctx.fill(); }
-  text('SCORE ' + score, W - 16, 32, 22, '#fff', 'right'); text('WAVE ' + wave, W / 2, 32, 18, '#9a96c0');
-  if (combo > 1) text(combo + ' HIT', W - 16, 62, 22 + Math.min(combo, 10), '#ffd77a', 'right');
+  if (training) text('TRAINING GROUND · LEVEL ' + trainLevel, W / 2, 32, 18, '#8fe3a0'); else { text('SCORE ' + score, W - 16, 32, 22, '#fff', 'right'); text('WAVE ' + wave, W / 2, 32, 18, '#9a96c0'); }
+  if (training) {
+    stats.log = stats.log.filter(h => h.t > time - 3); const dps = stats.log.reduce((a, h) => a + h.d, 0) / 3;
+    text(`HITS ${stats.hits}   LAST ${stats.last}   DPS ${dps.toFixed(0)}   TOTAL ${stats.total}   BEST COMBO ${stats.maxCombo}`, W / 2, 100, 14, '#cfe', 'center');
+    for (const b of TRAIN_BTNS) {
+      const on = b.id === 'god' ? god : b.id === 'inf' ? inf : null;
+      hctx.globalAlpha = .75; hctx.fillStyle = on === null ? '#1c2a22' : on ? '#1f5a35' : '#3a2230'; hctx.fillRect(b.x, b.y, b.w, b.h);
+      hctx.strokeStyle = '#6ad17a'; hctx.lineWidth = 1; hctx.strokeRect(b.x, b.y, b.w, b.h); hctx.globalAlpha = 1;
+      text(b.t + (on === null ? '' : on ? '  ON' : '  OFF'), b.x + 8, b.y + 17, 12, '#fff', 'left');
+    }
+  }
+  if (combo > 1) text(combo + ' HIT', W - 16, training ? 32 : 62, 22 + Math.min(combo, 10), '#ffd77a', 'right');
   const boss = enemies.find(e => e.type === 'boss' && e.st !== 'dead');
   if (boss) { bar(W / 2 - 200, 48, 400, 12, boss.hp / boss.maxHp, '#ffcf3a'); text('SHADOW MASTER', W / 2, 78, 12, '#ffcf3a'); }
   if (banner > 0) { hctx.globalAlpha = Math.min(1, banner); text(bannerText, W / 2, 210, bannerText.length > 12 ? 46 : 70, '#cfc8ff'); hctx.globalAlpha = 1; }
@@ -786,12 +850,12 @@ function drawHUD() {
   }
   if (paused) {
     hctx.fillStyle = 'rgba(5,4,15,.72)'; hctx.fillRect(-offX / scale, -offY / scale, hud.width / scale, hud.height / scale);
-    text('PAUSED', W / 2, 180, 64, '#cfc8ff');
+    text('PAUSED', W / 2, 160, 64, '#cfc8ff');
     for (const it of PAUSE_ITEMS) {
       hctx.fillStyle = '#251f40'; hctx.fillRect(it.x - it.w / 2, it.y - it.h / 2, it.w, it.h); hctx.strokeStyle = '#7d6bff'; hctx.lineWidth = 2; hctx.strokeRect(it.x - it.w / 2, it.y - it.h / 2, it.w, it.h);
       text(it.id === 'sound' ? (muted ? 'SOUND: OFF' : 'SOUND: ON') : it.t, it.x, it.y + 8, 22);
     }
-    text('P / Esc to resume  ·  M to mute', W / 2, 470, 15, '#888');
+    text('P / Esc to resume  ·  M to mute', W / 2, 515, 15, '#888');
   } else if (state === 'over') {
     hctx.fillStyle = 'rgba(0,0,0,.6)'; hctx.fillRect(-offX / scale, -offY / scale, hud.width / scale, hud.height / scale);
     text('DEFEATED', W / 2, 240, 64, '#ff6a6a'); text('Score ' + score + '   Wave ' + wave, W / 2, 300, 26); text('Best ' + best, W / 2, 335, 18, '#9a96c0');
