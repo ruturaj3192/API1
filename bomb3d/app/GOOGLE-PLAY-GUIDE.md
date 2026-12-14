@@ -10,6 +10,7 @@ The same `app` folder also makes an Android app. The last steps need a grown-up,
 
 | File | What it is |
 |---|---|
+| `android/` | The Android Studio project |
 | `www/` | The finished offline game (the same one the iPhone app uses) |
 | `build.py` | Rebuilds `www/` from the game. Run it after every game update |
 | `package.json`, `capacitor.config.json` | Capacitor settings, now with Android included |
@@ -20,24 +21,28 @@ The same `app` folder also makes an Android app. The last steps need a grown-up,
 | `store/listing.md` | The description text (the same words work for Google Play) |
 | `store/privacy-policy.html` | Privacy policy (the app collects no data) |
 
-## Step 1: make the Android project (once)
+## Step 1: open the Android project
 
-Open a terminal in this `app` folder and run:
+The Android Studio project is already made: it's the `android/` folder (with the bomb app icon and an orange loading screen). On your computer, get this repository, open a terminal in this `app` folder and run:
 
 ```
 npm install
-python3 build.py
-npx cap add android
+npx cap sync android
 npx cap open android
 ```
 
-Android Studio opens the project. Let it finish "Gradle sync" (the progress bar at the bottom), which can take a few minutes the first time.
+(`npm install` downloads Capacitor, and `cap sync` copies the game into the Android project. Both are needed because those files aren't stored in the repository.) Android Studio opens the project. Let it finish "Gradle sync" (the progress bar at the bottom), which can take a few minutes the first time. If `cap open` can't find Android Studio, open Android Studio yourself and choose **Open**, then pick the `app/android` folder.
+
+## Quick test on your own phone (no Play account needed)
+
+1. On the Android phone: **Settings › About phone**, tap **Build number** 7 times to turn on Developer options. Then in **Settings › System › Developer options**, turn on **USB debugging**.
+2. Plug the phone into the computer with a USB cable and tap **Allow** on the phone.
+3. In Android Studio, pick your phone in the device menu at the top and press the green ▶ button. The game installs and opens on your phone.
 
 ## Step 2: set it up
 
 1. Change the app ID from `com.example.bomb3dsimulator` to your own (for example `com.yourname.bomb3d`) in **both** `capacitor.config.json` and `android/app/build.gradle` (`applicationId`). Google never lets you change it after the first upload.
-2. **App icon:** right-click `app/res` in Android Studio, choose **New › Image Asset**, and pick `assets/icon-1024.png`.
-3. **Try it:** turn on *Developer options › USB debugging* on an Android phone, plug it in, pick it at the top of Android Studio, and press ▶. (Or use the built-in phone emulator.)
+2. The app icon and loading screen are already set. To change the icon, right-click `app/res` in Android Studio and choose **New › Image Asset**.
 
 ## Step 3: make the upload file
 
