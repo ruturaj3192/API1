@@ -43,6 +43,7 @@ class DebugBot(private val g: Game, private val script: List<String>, private va
             "tutskip" -> { g.tutSkip(); step++ }
             "stick" -> { val a = arg.split(","); g.ctl.stickX = a[0].toFloat(); g.ctl.stickY = a[1].toFloat(); step++ }
             "cam" -> { g.camYaw += arg.toFloat(); step++ }
+            "pause" -> { g.togglePause(); step++ }
             "xp" -> { g.profile.xp = arg.toInt(); step++ }
             "title" -> { g.goTitle(); step++ }
             "die" -> { g.p.inv = 0f; g.hurtPlayer(9999f, g.p.x + 1f, g.p.z, hazard = true); step++ }

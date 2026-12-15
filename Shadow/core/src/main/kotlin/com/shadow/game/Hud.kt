@@ -103,7 +103,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         drawWeatherAndParticles(dt, time)
         drawGameHud(time)
         when {
-            g.screen == "perk" -> drawPerks(); g.screen == "settings" -> drawSettings(); g.screen == "help" -> drawHelp(); g.screen == "profile" -> drawProfile()
+            g.screen == "story" -> drawStory(); g.screen == "perk" -> drawPerks(); g.screen == "settings" -> drawSettings(); g.screen == "help" -> drawHelp(); g.screen == "profile" -> drawProfile()
             g.paused -> drawPause(); g.state == "over" -> drawOver()
         }
         drawToasts(); sb.end()
@@ -283,7 +283,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         text("ACHIEVEMENTS  ${pr.ach.size} / ${ACHS.size}", 40f, 300f, 14f, 0xffd77a, -1)
         ACHS.forEachIndexed { i, a -> val x = 40f + (i % 2) * 430; val y = 328f + (i / 2) * 34; val on = pr.ach.contains(a.id)
             text(if (on) "★" else "☆", x, y, 16f, if (on) 0xffd24a else 0x555555, -1); text(a.name, x + 24, y, 13f, if (on) 0xffffff else 0x888888, -1); text(a.desc, x + 24, y + 14, 10f, if (on) 0xaaaaaa else 0x666666, -1) }
-        uiBtn(CX, 572f, 200f, 34f, "BACK", size = 17f) { g.screen = null; g.save() }
+        uiBtn(CX - 120, 572f, 200f, 34f, "BACK", size = 17f) { g.screen = null; g.save() }; uiBtn(CX + 120, 572f, 200f, 34f, "BACKSTORY", 0x251f40, 0xffd77a, 17f) { g.storyPage = 0; g.screen = "story" }
     }
     private fun drawPerks() {
         dimAll(0.85f); text(if (g.mode == "survival") "POWER UP" else "WAVE ${g.wave} CLEARED", CX, 90f, 44f, 0xcfc8ff); text("Choose a perk", CX, 125f, 18f, 0x9a96c0)
@@ -296,8 +296,8 @@ class Hud(val g: Game, val scene: SceneRenderer) {
     }
     private fun drawPause() {
         dimAll(0.72f); text("PAUSED", CX, 150f, 64f, 0xcfc8ff)
-        uiBtn(CX, 215f, 280f, 50f, "RESUME") { g.togglePause() }; uiBtn(CX, 275f, 280f, 50f, "RESTART") { val m = g.mode; g.paused = false; g.startRun(m) }
-        uiBtn(CX, 335f, 280f, 50f, "SETTINGS") { g.screen = "settings" }; uiBtn(CX, 395f, 280f, 50f, "MAIN MENU") { g.goTitle() }
+        uiBtn(CX, 205f, 280f, 46f, "RESUME") { g.togglePause() }; uiBtn(CX, 260f, 280f, 46f, "RESTART") { val m = g.mode; g.paused = false; g.startRun(m) }
+        uiBtn(CX, 315f, 280f, 46f, "SETTINGS") { g.screen = "settings" }; uiBtn(CX, 370f, 280f, 46f, "BACKSTORY", 0x251f40, 0xffd77a) { g.storyPage = 0; g.screen = "story" }; uiBtn(CX, 425f, 280f, 46f, "MAIN MENU") { g.goTitle() }
     }
     private fun drawOver() {
         dimAll(0.62f); text("DEFEATED", CX, 150f, 60f, 0xff6a6a)
