@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>SHADOW 3D</title>
-<meta name="claude:search" content="SHADOW is a 3D ninja action game played from behind your character in a moonlit bamboo courtyard. Slash combos, block, parry, sneak and assassinate, throw shuriken, and pick perks between waves while fighting rival ninjas and five different bosses. Modes include co-op for two players, Boss Rush, Survival, a Daily Challenge and a Training Ground, with unlockable skins, achievements, weapons and gamepad or touch controls. Similar to a 3D beat-em-up or Ninja Gaiden-style game.">
+<meta name="claude:search" content="SHADOW is a 3D ninja action game played from behind your character in a moonlit bamboo courtyard. Slash combos, block, parry, sneak and assassinate, throw shuriken, and pick perks between waves while fighting rival ninjas and eight different bosses with their own music. Modes include co-op for two players, Boss Rush, Survival, a Daily Challenge and a Training Ground, with unlockable skins, achievements, weapons and gamepad or touch controls. Similar to a 3D beat-em-up or Ninja Gaiden-style game.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0a0a1c">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -89,6 +89,16 @@ const sfx = {
   boss:   () => { tone(60, 1.2, 'sawtooth', 0.18, -20); tone(45, 1.4, 'sine', 0.3); noise(1.0, 200, 60, 0.3, 'lowpass'); },
   stealth:() => { tone(520, 0.1, 'triangle', 0.1); tone(780, 0.25, 'triangle', 0.1, 0, sfxBus, 0.08); noise(0.15, 3000, 800, 0.15, 'bandpass', 2); },
   alert:  () => { tone(880, 0.12, 'square', 0.06); tone(660, 0.12, 'square', 0.06, 0, sfxBus, 0.1); },
+  bossIn: t => {
+    sfx.boss();
+    if (t === 'tengu') { noise(1.4, 300, 6000, 0.25, 'bandpass', 1.2); tone(900, 0.6, 'sine', 0.08, 500, sfxBus, 0.3); }
+    else if (t === 'frost') { [0, 0.15, 0.3, 0.45].forEach((w, i) => tone([1568, 1976, 2349, 3136][i], 0.9, 'sine', 0.07, 0, sfxBus, w)); }
+    else if (t === 'berserker') { for (let i = 0; i < 8; i++) tone(90, 0.12, 'sine', 0.35, -30, sfxBus, i * 0.09); noise(0.7, 200, 3000, 0.25, 'bandpass', 1, sfxBus, 0.7); }
+    else if (t === 'oni') { tone(55, 1.8, 'sawtooth', 0.16, -10); noise(1.2, 150, 50, 0.3, 'lowpass'); }
+    else if (t === 'phantom') { [0, 0.1, 0.2, 0.3].forEach((w, i) => tone(880 * Math.pow(1.5, i % 2), 0.3, 'triangle', 0.06, -200, sfxBus, w)); }
+    else if (t === 'samurai') { tone(196, 0.9, 'triangle', 0.1); noise(0.15, 4000, 1500, 0.3, 'bandpass', 3); }
+    else if (t === 'shogun') { [0, 0.3, 0.6].forEach((w, i) => tone([130, 196, 261][i], 1.0, 'sawtooth', 0.09, 0, sfxBus, w)); }
+  },
   over:   () => { [0, 0.25, 0.5, 0.8].forEach((w, i) => tone([330, 262, 196, 131][i], 0.6, 'triangle', 0.12, -30, sfxBus, w)); },
 };
 
@@ -96,7 +106,7 @@ const sfx = {
 const SCALE = [0, 1, 5, 7, 8];                 // In scale: D Eb A? -> root, b2, 5th, ... (dark, koto-like)
 const ROOT = 146.83;                           // D3
 const nf = (deg, oct = 0) => ROOT * Math.pow(2, (SCALE[((deg % 5) + 5) % 5] + 12 * (Math.floor(deg / 5) + oct)) / 12);
-let mStep = 0, mNext = 0, mTimer = null, melody = [], bassLine = [];
+let mStep = 0, mNext = 0, mTimer = null, melody = [], bassLine = [], curBT = null;
 function newPhrase() {
   melody = []; let d = 5;
   for (let i = 0; i < 32; i++) {
@@ -107,9 +117,61 @@ function newPhrase() {
 }
 bassLine = [0, null, null, 0, null, 2, null, null, 0, null, 3, null, 2, null, 1, null];
 function intensity() { return state === 'play' ? Math.min(1, wave / 12) : 0; }
-function bossOn() { return state === 'play' && enemies.some(e => e.T && e.T.boss && e.st !== 'dead'); }
+// Boss music: when a boss appears there is a short ominous intro (heartbeat + swell) while its name banner shows,
+// then that boss's own theme starts on the downbeat. When it dies the normal music returns.
+function bossThemeNow() {
+  if (state !== 'play') return null;
+  const e = enemies.find(x => x.T && x.T.boss && x.st !== 'dead'); if (!e) return null;
+  return performance.now() < (e.musicAt || 0) ? 'intro' : e.type;
+}
+function bossOn() { return !!bossThemeNow(); }
+const BOSS_THEMES = {
+  boss: { bpm: 150, root: 146.83, scale: [0, 1, 5, 7, 8], kick: [0, 6, 8, 14], snare: [4, 12], hat: 2, bassWave: 'sawtooth', padWave: 'sawtooth', leadWave: 'triangle', sparkle: true,
+    bass: [0, null, 0, null, 0, null, 2, null, 0, null, 0, null, 3, null, 1, null],
+    lead: [5, null, 6, null, 5, 7, null, 5, 8, null, 7, null, 5, null, 4, null, 5, null, 6, null, 7, null, 8, null, 7, 5, null, 4, null, 3, null, null] },
+  oni: { bpm: 112, root: 82.41, scale: [0, 3, 5, 6, 7, 10], kick: [0, 3, 8, 11], snare: [6, 14], kickF: 70, hat: 0, bassWave: 'square', bassDur: 0.4, padWave: 'sawtooth', leadWave: 'sawtooth', leadDur: 0.55, leadVol: 0.09,
+    bass: [0, null, null, null, 0, null, null, null, 3, null, null, null, 2, null, null, null],
+    lead: [0, null, null, null, null, null, 3, null, 5, null, null, null, 4, null, null, null, 0, null, null, null, null, null, 3, null, 6, null, 5, null, 3, null, null, null] },
+  tengu: { bpm: 164, root: 220, scale: [0, 2, 4, 7, 9], kick: [0, 8], snare: [4, 12], hat: 1, bassWave: 'triangle', padWave: 'sine', leadWave: 'sine', leadDur: 0.2, leadVol: 0.1,
+    bass: [0, null, 2, null, 3, null, 2, null, 0, null, 2, null, 4, null, 3, null],
+    lead: [5, 6, 7, 9, 7, 6, 5, null, 4, 5, 6, 7, 9, 7, 6, null, 7, 9, 10, 9, 7, 6, 5, null, 6, 7, 6, 5, 4, null, 2, null],
+    extra: (t, step, w0) => { if (step % 32 === 16) noise(1.1, 500, 5000, 0.09, 'bandpass', 1.2, musicBus, w0); } },
+  phantom: { bpm: 172, root: 196, scale: [0, 2, 3, 6, 7, 8, 11], kick: [0, 10], snare: [4, 12], hat: 1, bassWave: 'sawtooth', padWave: 'triangle', leadWave: 'square', leadDur: 0.1, leadVol: 0.07,
+    bass: [0, null, 0, 0, null, 0, null, 2, 0, null, 0, 0, null, 3, null, 2],
+    lead: [7, 9, 11, 9, 7, 9, 11, 12, 11, 9, 7, 6, 7, 9, 7, null, 7, 9, 11, 14, 12, 11, 9, 7, 6, 7, 9, 7, 6, 4, 3, null] },
+  samurai: { bpm: 96, root: 164.81, scale: [0, 2, 5, 7, 9], kick: [0, 8], snare: [], hat: 0, bassWave: 'triangle', bassDur: 0.5, padWave: 'triangle', leadWave: 'triangle', leadDur: 0.45, leadVol: 0.13, sparkle: true,
+    bass: [0, null, null, null, null, null, null, null, 0, null, null, null, 2, null, null, null],
+    lead: [5, null, null, null, 7, null, null, 5, null, null, 4, null, null, null, 2, null, 5, null, null, null, 7, null, 9, null, 7, null, null, 5, null, null, null, null],
+    extra: (t, step, w0) => { const q = step % 16; if (q === 4 || q === 12) { tone(120, 0.25, 'sine', 0.4, -40, musicBus, w0); noise(0.12, 500, 150, 0.2, 'lowpass', 1, musicBus, w0); } } },
+  frost: { bpm: 88, root: 261.63, scale: [0, 2, 3, 7, 10], kick: [0], snare: [], hat: 0, kickF: 80, bassWave: 'sine', bassDur: 0.8, padWave: 'triangle', leadWave: 'sine', leadDur: 1.0, leadVol: 0.1, sparkle: true,
+    bass: [0, null, null, null, null, null, null, null, 3, null, null, null, null, null, null, null],
+    lead: [7, null, null, 5, null, null, 3, null, null, 2, null, null, 0, null, null, null, 7, null, null, 9, null, null, 7, null, null, 5, null, null, 3, null, 2, null],
+    extra: (t, step, w0) => { if (step % 4 === 2 && Math.random() < 0.5) tone(bnote(BOSS_THEMES.frost, 10 + Math.floor(Math.random() * 5)), 0.3, 'sine', 0.03, 0, musicBus, w0); } },
+  shogun: { bpm: 142, root: 130.81, scale: [0, 1, 4, 5, 7, 8, 10], kick: [0, 4, 8, 12], snare: [4, 12], hat: 2, bassWave: 'sawtooth', padWave: 'sawtooth', leadWave: 'sawtooth', leadDur: 0.35, leadVol: 0.09, sparkle: true,
+    bass: [0, 0, null, 0, 0, null, 0, 2, 0, 0, null, 0, 3, null, 2, null],
+    lead: [7, null, null, 7, 8, null, 7, null, 5, null, null, 4, null, null, 2, null, 7, null, null, 7, 9, null, 8, null, 7, null, 5, null, 4, null, null, null],
+    extra: (t, step, w0) => { const L = BOSS_THEMES.shogun, m = L.lead[step % 32]; if (m != null) tone(bnote(L, m) * 1.5, 0.3, 'square', 0.04, 0, musicBus, w0); } },
+  berserker: { bpm: 176, root: 110, scale: [0, 1, 3, 5, 6, 8, 10], kick: [0, 2, 4, 6, 8, 10, 12, 14], snare: [4, 12], hat: 1, kickF: 90, bassWave: 'square', bassDur: 0.1, padWave: 'sawtooth', leadWave: 'sawtooth', leadDur: 0.15, leadVol: 0.08,
+    bass: [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 3, 1, 1],
+    lead: [7, null, null, null, null, null, 6, null, null, null, 5, null, null, null, null, null, 7, null, null, 8, null, null, 7, null, 6, null, null, null, 5, null, null, null],
+    extra: (t, step, w0) => { if (step % 4 === 0) noise(0.06, 300, 100, 0.22, 'lowpass', 1, musicBus, w0); } },
+};
+const bnote = (th, deg, oct = 0) => th.root * Math.pow(2, (th.scale[((deg % th.scale.length) + th.scale.length) % th.scale.length] + 12 * (Math.floor(deg / th.scale.length) + oct)) / 12);
+function bossStep(t, step, type) {
+  const th = BOSS_THEMES[type], s16 = step % 16, s32 = step % 32, w0 = t - ac.currentTime;
+  if (s32 === 0) { tone(th.root / 2, 4.5, th.padWave, 0.05, 0, musicBus, w0); tone(th.root / 2 * 1.5, 4.5, 'sine', 0.05, 0, musicBus, w0); }
+  if (th.kick.includes(s16)) { tone(th.kickF || 95, 0.32, 'sine', 0.55, -60, musicBus, w0); noise(0.08, 700, 150, 0.2, 'lowpass', 1, musicBus, w0); }
+  if (th.snare.includes(s16)) { noise(0.12, 1800, 500, 0.2, 'bandpass', 1, musicBus, w0); tone(180, 0.12, 'triangle', 0.18, -80, musicBus, w0); }
+  if (th.hat && step % th.hat === 0) noise(0.04, 8000, 7000, 0.05, 'highpass', 1, musicBus, w0);
+  const b = th.bass[s16]; if (b != null) tone(bnote(th, b, -1), th.bassDur || 0.22, th.bassWave, 0.11, -5, musicBus, w0);
+  const m = th.lead[s32]; if (m != null) { tone(bnote(th, m), th.leadDur || 0.3, th.leadWave, th.leadVol || 0.11, 0, musicBus, w0); if (th.sparkle) tone(bnote(th, m, 1), 0.2, 'sine', 0.04, 0, musicBus, w0); }
+  if (th.extra) th.extra(t, step, w0);
+}
 function musicStep(t, step) {
   const w = state === 'play' ? wave : 0, inten = intensity(), boss = bossOn(), s16 = step % 16, w0 = t - ac.currentTime;
+  const bt = bossThemeNow();
+  if (bt === 'intro') { if (step % 8 === 0) tone(52, 0.45, 'sine', 0.5, -15, musicBus, w0); if (step % 8 === 3) tone(52, 0.3, 'sine', 0.3, -15, musicBus, w0); if (step % 32 === 0) noise(1.8, 200, 2500, 0.14, 'lowpass', 1, musicBus, w0); return; }
+  if (bt) { bossStep(t, step, bt); return; }
   // drone pad every 2 bars
   if (step % 32 === 0) { tone(ROOT / 2, 4.2, 'sawtooth', 0.05, 0, musicBus, w0); tone(ROOT / 2 * 1.5, 4.2, 'sine', 0.05, 0, musicBus, w0); }
   if (state === 'play') {
@@ -139,7 +201,9 @@ function startMusic() {
   newPhrase(); mStep = 0; mNext = ac.currentTime + 0.1;
   mTimer = setInterval(() => {
     if (!ac) return;
-    const bpm = bossOn() ? 150 : 96 + Math.min(40, (state === 'play' ? wave : 0) * 4);
+    const bt = bossThemeNow();
+    if (bt !== curBT) { curBT = bt; if (bt && bt !== 'intro') { mStep = 0; mNext = Math.max(mNext, ac.currentTime + 0.05); } }       // new boss theme starts on a downbeat
+    const bpm = bt === 'intro' ? 72 : bt ? BOSS_THEMES[bt].bpm : 96 + Math.min(40, (state === 'play' ? wave : 0) * 4);
     const dur = 60 / bpm / 4;
     while (mNext < ac.currentTime + 0.25) {
       if (mNext < ac.currentTime) mNext = ac.currentTime + 0.02;
@@ -424,7 +488,7 @@ function animateNinja(o, t, dt) {
     else if (o.stage === 2) { aR = lerp(-0.4, -3.0, k); twist = lerp(-0.6, 0.6, k); }
     else { aR = lerp(-3.4, -1.0, k); spin = k * 6.283; lean = 0.2; }
     lean = Math.max(lean, 0.2); aL = -0.8;
-  } else if (st === 'dash') { lean = 0.7; aR = -2.8; aL = -2.4; legA = 0.8; }
+  } else if (st === 'dash' || st === 'charge') { lean = 0.7; aR = -2.8; aL = -2.4; legA = 0.8; }
   else if (st === 'special' && o.sp) {
     const k = clamp(o.sp.t / o.sp.dur, 0, 1), ty = o.sp.type;
     if (ty === 'rise') { aR = lerp(-0.2, -3.3, ease(k)); aL = -2.5; spin = k * 6.283; legA = 0.6; lean = -0.1; }
@@ -433,7 +497,7 @@ function animateNinja(o, t, dt) {
     else { aR = -1.57; lean = 0.9; aL = -2.4; legA = 0.8; }
   }
   else if (st === 'block') { aR = -2.5; aRz = 0.5; aL = -1.3; crouch = 0.12; }
-  else if (st === 'hurt') { lean = -0.5; aR = -0.8; aL = -0.8; }
+  else if (st === 'hurt' || st === 'stun') { lean = -0.5; aR = -0.8; aL = -0.8; }
   else if (st === 'windup') { aR = o.shoot ? -1.57 : -3.4; aL = o.shoot ? -2.2 : -0.9; lean = o.shoot ? 0 : -0.15; crouch = 0.05; }
   else if (st === 'strike') { aR = lerp(-3.4, -1.1, ease(clamp(1 - o.t / 0.14, 0, 1))); lean = 0.35; aL = -0.7; }
   else if (st === 'recover') { aR = -1.1; lean = 0.15; }
@@ -442,6 +506,7 @@ function animateNinja(o, t, dt) {
   r.upper.rotation.x = lean; r.upper.rotation.y = twist + spin;
   r.upper.position.y = 0.9 - crouch + Math.sin(t * 2.2 + o.seed) * 0.015;
   r.scarf.rotation.x = 0.1 + (st === 'dash' ? -0.2 : 0) + speed * 0.012; r.scarfSegs.forEach((s, i) => { s.rotation.x = Math.sin(t * 8 - i * 0.9 + o.seed) * 0.22 + (i ? 0.05 : 0); s.rotation.y = Math.sin(t * 5 - i * 0.8 + o.seed) * 0.12; });
+  if (r.wings) { const f = Math.sin(t * 8 + o.seed) * 0.45 + (st === 'windup' ? 0.6 : 0); r.wings[0].rotation.z = 0.35 + f; r.wings[1].rotation.z = -0.35 - f; }
   if (st !== 'dead' && enemy && o.type === 'phantom') { const ghost = o.ab === 'blink' && st === 'windup'; for (const m of r.mats) { m.transparent = ghost; m.opacity = ghost ? 0.15 : 1; } }
   if (st === 'dead') {
     const k = clamp(o.t * 3, 0, 1); r.g.rotation.x = -k * 1.5; r.g.position.y = o.y - k * 0.3;
@@ -657,7 +722,7 @@ function createPlayer(idx) {
 }
 function resetPlayer(p) {
   Object.assign(p, { alive: true, x: p.idx === 0 ? 0 : 1.6, z: 6, y: 0, vx: 0, vz: 0, vy: 0, face: Math.PI, hp: 100, maxHp: 100, st: 'idle', atkT: 0, atkDur: 0.3, stage: 0, hitDone: false, comboWin: 0, buf: 0, dashT: 0, dashCd: 0, inv: 0,
-    block: false, blockT: 0, hurtT: 0, ammo: 5, ammoT: 0, starCd: 0, meter: 0, ground: true, run: 0, specT: 0, dx: 0, dz: -1, t: 0, fade: 0, shoot: false, sneak: false, sp: null, perks: {}, weapon: 'katana',
+    block: false, blockT: 0, hurtT: 0, ammo: 5, ammoT: 0, starCd: 0, meter: 0, ground: true, run: 0, specT: 0, dx: 0, dz: -1, t: 0, fade: 0, shoot: false, sneak: false, slowT: 0, sp: null, perks: {}, weapon: 'katana',
     spCd: { rise: 0, sweep: 0, step: 0, cres: 0 } });
   p.rig.g.rotation.set(0, 0, 0); p.rig.mats.forEach(m => { m.opacity = 1; m.transparent = false; }); applySkin(p); applyWeapon(p);
 }
@@ -672,7 +737,7 @@ function clearWorld() {
 }
 
 // ---------- waves, enemy types ----------
-const BOSS_ORDER = ['boss', 'oni', 'phantom', 'samurai', 'shogun'];     // a different boss every 5th wave; then they return stronger (ASCENDED)
+const BOSS_ORDER = ['boss', 'oni', 'tengu', 'phantom', 'samurai', 'frost', 'shogun', 'berserker'];     // a different boss every 5th wave; then they return stronger (ASCENDED)
 const bossTier = w => Math.floor((w / 5 - 1) / BOSS_ORDER.length);
 const TYPES = {
   grunt: { hp: 3, speed: 2.7, wind: 0.5, range: 2.1, dmg: 10, scale: 1, body: 0x4a2a3a, scarf: 0xff4a4a, cd: [0.9, 1.8], pts: 100 },
@@ -683,6 +748,9 @@ const TYPES = {
   phantom:  { name: 'PHANTOM KITSUNE', boss: true, hp: 18, speed: 5.0, wind: 0.22, range: 2.2, dmg: 13, scale: 1.05, body: 0xd8d0f0, scarf: 0xb04aff, cd: [0.3, 0.7], pts: 2200, ab: ['blink'], abCd: 3.0, chain: 0.7 },
   samurai:  { name: 'IRON SAMURAI', boss: true, guard: true, hp: 28, speed: 2.4, wind: 0.6, range: 3.1, dmg: 26, scale: 1.4, body: 0x3a4252, scarf: 0xe0e6ff, cd: [0.8, 1.5], pts: 2500, ab: ['wave'], abCd: 4 },
   shogun:   { name: 'STORM SHOGUN', boss: true, hp: 40, speed: 3.0, wind: 0.55, range: 3.3, dmg: 24, scale: 1.6, body: 0x4a1a2a, scarf: 0xffd24a, cd: [0.7, 1.3], pts: 3500, ab: ['lightning', 'summon', 'lightning'], abCd: 5 },
+  tengu:    { name: 'WIND TENGU', boss: true, flying: true, hp: 24, speed: 4.2, wind: 0.45, range: 2.6, dmg: 16, scale: 1.3, body: 0x3a3a5a, scarf: 0xff5a5a, cd: [0.9, 1.6], pts: 2800, ab: ['fan', 'dive'], abCd: 3.2 },
+  frost:    { name: 'ICE EMPRESS', boss: true, hp: 26, speed: 2.8, wind: 0.6, range: 3.0, dmg: 20, scale: 1.35, body: 0xcfe8ff, scarf: 0x66ccff, cd: [0.8, 1.4], pts: 2900, ab: ['nova', 'shards', 'nova'], abCd: 3.6 },
+  berserker:{ name: 'CRIMSON BERSERKER', boss: true, hp: 34, speed: 3.4, wind: 0.4, range: 3.0, dmg: 24, scale: 1.55, body: 0x6a1a1a, scarf: 0xff3030, cd: [0.5, 1.0], pts: 3200, ab: ['charge'], abCd: 4 },
   boss:  { name: 'SHADOW MASTER', boss: true, hp: 22, speed: 3.0, wind: 0.6, range: 3.1, dmg: 22, scale: 1.5, body: 0x5a4618, scarf: 0xffcf3a, cd: [0.6, 1.2], pts: 1500 },
 };
 function nextWave() {
@@ -694,11 +762,11 @@ function nextWave() {
   spawnQ = [];
   if (mode === 'rush') {
     const bi = wave - 1, t = BOSS_ORDER[bi % BOSS_ORDER.length]; curTier = Math.floor(bi / BOSS_ORDER.length);
-    bannerText = 'BOSS ' + wave + ' — ' + (curTier > 0 ? 'ASCENDED ' : '') + TYPES[t].name; banner = 2.6; sfx.boss(); spawnQ = [t]; spawnT = 1.5; return;
+    bannerText = 'BOSS ' + wave + ' — ' + (curTier > 0 ? 'ASCENDED ' : '') + TYPES[t].name; banner = 2.6; sfx.bossIn(t); spawnQ = [t]; spawnT = 1.5; return;
   }
   const boss = wave % 5 === 0, bossType = BOSS_ORDER[(wave / 5 - 1) % BOSS_ORDER.length]; curTier = boss ? bossTier(wave) : 0;
   bannerText = boss ? 'BOSS — ' + (curTier > 0 ? 'ASCENDED ' : '') + TYPES[bossType].name : 'WAVE ' + wave; banner = 2.6;
-  if (boss) sfx.boss();
+  if (boss) sfx.bossIn(bossType);
   const grunts = 2 + Math.floor(wave * 1.2) + (coop ? 2 : 0), fast = (wave >= 2 ? Math.floor(wave / 2) : 0) + (coop ? 1 : 0);
   for (let i = 0; i < grunts; i++) spawnQ.push('grunt'); for (let i = 0; i < fast; i++) spawnQ.push('fast');
   if (wave >= 4) for (let i = 0; i < Math.floor((wave - 1) / 3); i++) spawnQ.push('brute');
@@ -718,7 +786,7 @@ function spawnEnemy(type, sx, sz, forced) {
     chain: T.chain !== undefined ? T.chain : Math.min(0.6, Math.max(0, (wave - 4) * 0.1)), ranged: type === 'grunt' && wave >= 6 && R() < 0.3,
     hp: Math.round((T.hp + (T.boss ? wave * 2 : Math.floor(d / 3))) * (1 + 0.6 * tier) * (iron ? 2 : 1) * (coop ? 1.3 : 1)), tier, name: (tier > 0 ? 'ASCENDED ' : '') + (T.name || ''), abCd: T.ab ? rnd(2, 3.5) : 0, abIdx: 0, ab: null, phase2: false,
     r: 0.5 * T.scale, st: 'walk', t: 0, cd: rnd(0.5, 1.2), hurtT: 0, hitDone: false, run: 0, ground: true, fade: 0, hold: R() < 0.4, shootCd: rnd(2, 4), shoot: false, orbit: R() < 0.5 ? 1 : -1, inv: 0,
-    unaware, pt: null, wait: rnd(0, 2),
+    unaware, pt: null, wait: rnd(0, 2), musicAt: T.boss ? performance.now() + 2400 : 0, expose: 0, landT: 0,
   };
   if (tier) { e.dmgMul *= 1 + 0.25 * tier; e.spd *= 1 + 0.05 * tier; }
   e.maxHp = e.hp; const tp = alive()[0] || player; e.face = sx !== undefined ? Math.atan2(tp.x - e.x, tp.z - e.z) : Math.atan2(-e.x, -e.z); if (T.boss) bossHit = false;
@@ -786,14 +854,14 @@ function damageEnemy(e, dmg, dx, dz, kb, launch = 0) {
   if (e.T.guard && e.st === 'walk' && dmg < 2 && -(dx * Math.sin(e.face) + dz * Math.cos(e.face)) > 0.3) {
     sfx.block(); spark(e.x, e.y + 1.6, e.z, 0xcccccc); e.vx = dx * 1.5; e.vz = dz * 1.5; floater(e.x, e.y + 3.2 * e.T.scale, e.z, 'GUARD', '#9ab', 16); return;
   }
-  dmg *= 1 + 0.3 * pk(player, 'might'); if (mode === 'daily' && dailyMod && dailyMod.id === 'glass') dmg *= 2;
+  dmg *= 1 + 0.3 * pk(player, 'might'); if (e.expose > 0) dmg *= 1.6; if (mode === 'daily' && dailyMod && dailyMod.id === 'glass') dmg *= 2;
   let stealthKill = false;
   if (e.unaware) {                                                   // stealth: unaware enemies take double damage, or die instantly from behind
     e.unaware = false; if (!e.T.boss && e.type !== 'dummy') { if (dx * Math.sin(e.face) + dz * Math.cos(e.face) > 0.35) { dmg = 999; stealthKill = true; } else dmg *= 2; }
     alertNear(e, 7);
   }
   e.hp -= dmg;
-  const armor = (e.T.boss || e.T.armor) && (e.st === 'windup' || e.st === 'strike');
+  const armor = ((e.T.boss || e.T.armor) && (e.st === 'windup' || e.st === 'strike' || e.st === 'charge')) || e.st === 'stun';
   if (!armor) { e.st = 'hurt'; e.t = 0.3; e.hurtT = 0.3; e.vx = dx * kb; e.vz = dz * kb; if (launch) { e.vy = launch; e.ground = false; } e.ab = null; }
   else { e.vx = dx * kb * 0.2; e.vz = dz * kb * 0.2; }
   combo++; comboT = 2.2; addMeter(Math.min(dmg, 5) * 4); score += 10 * Math.min(combo, 10);
@@ -879,7 +947,7 @@ function updateSpawning(dt) {
     surviveT += dt; const lvl = 1 + Math.floor(surviveT / 20); if (lvl !== wave) { wave = lvl; floater(player.x, 3.4, player.z, 'DANGER LEVEL ' + wave, '#ff8a6a', 20); if (wave >= 5) unlock('wave5'); if (wave >= 10) unlock('wave10'); }
     spawnT -= dt; const cap = Math.min(10, 4 + Math.floor(wave / 2));
     if (spawnT <= 0 && nAlive < cap) { const r = R(); spawnEnemy(r < 0.55 ? 'grunt' : r < 0.85 ? 'fast' : (wave >= 4 ? 'brute' : 'grunt')); spawnT = Math.max(0.5, 2.4 - surviveT * 0.012); }
-    nextBossT -= dt; if (nextBossT <= 0 && !enemies.some(e => e.T.boss && e.st !== 'dead')) { curTier = Math.floor(bossIdx / BOSS_ORDER.length); const t = BOSS_ORDER[bossIdx % BOSS_ORDER.length]; bossIdx++; bannerText = 'BOSS — ' + TYPES[t].name; banner = 2.4; sfx.boss(); spawnEnemy(t); nextBossT = 100; }
+    nextBossT -= dt; if (nextBossT <= 0 && !enemies.some(e => e.T.boss && e.st !== 'dead')) { curTier = Math.floor(bossIdx / BOSS_ORDER.length); const t = BOSS_ORDER[bossIdx % BOSS_ORDER.length]; bossIdx++; bannerText = 'BOSS — ' + TYPES[t].name; banner = 2.4; sfx.bossIn(t); spawnEnemy(t); nextBossT = 100; }
     perkT -= dt; if (perkT <= 0) { perkT = 55; openPerks(); }
     return;
   }
@@ -986,7 +1054,7 @@ function updatePlayer(dt, p) {
   for (const k in p.spCd) p.spCd[k] -= dt;
   if (training && god) p.hp = p.maxHp;
   const maxAmmo = 5 + 2 * pk(p, 'stars'); if (training && inf) { p.meter = 100; p.ammo = maxAmmo; }
-  p.dashCd -= dt; p.inv -= dt; p.starCd -= dt; p.buf -= dt; p.comboWin -= dt;
+  p.dashCd -= dt; p.inv -= dt; p.starCd -= dt; p.buf -= dt; p.comboWin -= dt; p.slowT = Math.max(0, (p.slowT || 0) - dt);
   if (p.ammo < maxAmmo) { p.ammoT += dt * (1 + 0.4 * pk(p, 'stars')); if (p.ammoT > 2) { p.ammo++; p.ammoT = 0; } }
   const iv = inputVec(I), W_ = WEAPONS[p.weapon];
   if (I.press.attack) p.buf = 0.28;
@@ -1013,7 +1081,7 @@ function updatePlayer(dt, p) {
       } else {
         p.sneak = !!I.held.sneak && p.ground;
         p.st = p.ground ? (iv.m > 0.1 ? 'run' : 'idle') : 'air';
-        const k = Math.min(1, dt * (p.ground ? 14 : 5)), spd = 6.4 * (1 + 0.1 * pk(p, 'fleet')) * (p.sneak ? 0.5 : 1);
+        const k = Math.min(1, dt * (p.ground ? 14 : 5)), spd = 6.4 * (1 + 0.1 * pk(p, 'fleet')) * (p.sneak ? 0.5 : 1) * (p.slowT > 0 ? 0.5 : 1);
         p.vx += (iv.x * spd - p.vx) * k; p.vz += (iv.z * spd - p.vz) * k;
         if (iv.m > 0.1) p.face += angDiff(Math.atan2(iv.x, iv.z), p.face) * Math.min(1, dt * 14);
         if (I.press.jump && p.ground) { p.vy = 10; p.ground = false; sfx.jump(); }
@@ -1057,10 +1125,12 @@ function specialMove(p) {
 }
 
 // ---------- boss abilities ----------
-function addHazard(kind, x, z, r, warn, dmg) {
-  const col = kind === 'bolt' ? 0x66ccff : 0xff3b3b, grp = new THREE.Group();
-  const fill = new THREE.Mesh(new THREE.CircleGeometry(r, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.2, depthWrite: false, fog: false }));
-  const rim = new THREE.Mesh(new THREE.RingGeometry(r - 0.12, r, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
+function addHazard(kind, x, z, r, warn, dmg, ang) {
+  const col = { bolt: 0x66ccff, frost: 0x88ddff, dive: 0xffd24a, line: 0xff7a3a, slam: 0xff3b3b }[kind] || 0xff3b3b, grp = new THREE.Group();
+  const mat = o => new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: o, depthWrite: false, fog: false, side: THREE.DoubleSide });
+  let fill, rim;
+  if (kind === 'line') { fill = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, 26), mat(0.2)); rim = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 26), mat(0.85)); fill.position.z = rim.position.z = 13; grp.rotation.y = ang || 0; }
+  else { fill = new THREE.Mesh(new THREE.CircleGeometry(r, 40), mat(0.2)); rim = new THREE.Mesh(new THREE.RingGeometry(r - 0.12, r, 40), mat(0.85)); }
   fill.rotation.x = rim.rotation.x = -Math.PI / 2; fill.position.y = rim.position.y = 0.07; grp.add(fill, rim); grp.position.set(x, 0, z); scene.add(grp);
   hazards.push({ kind, x, z, r, warn, dmg, t: 0, fired: false, grp, fill, rim, fx: null });
 }
@@ -1070,16 +1140,20 @@ function updateHazards(dt) {
     if (!h.fired) {
       h.fill.material.opacity = 0.12 + 0.3 * (h.t / h.warn) + 0.1 * Math.sin(h.t * 22);
       if (h.t >= h.warn) {
-        h.fired = true; h.fill.material.opacity = 0.65;
-        if (h.kind === 'slam') {
-          for (let i = 0; i < 28; i++) { const a = i / 28 * 6.283; burst(h.x + Math.cos(a) * h.r * 0.9, 0.2, h.z + Math.sin(a) * h.r * 0.9, 0xff9b6a, 1, 4, 2); }
-          sfx.heavy(); shake = Math.max(shake, 15);
+        h.fired = true; h.fill.material.opacity = 0.65; const k = h.kind;
+        if (k === 'slam' || k === 'dive') {
+          const n = k === 'dive' ? 16 : 28; for (let i = 0; i < n; i++) { const a = i / n * 6.283; burst(h.x + Math.cos(a) * h.r * 0.9, 0.2, h.z + Math.sin(a) * h.r * 0.9, k === 'dive' ? 0xffe070 : 0xff9b6a, 1, 4, 2); }
+          sfx.heavy(); shake = Math.max(shake, k === 'dive' ? 12 : 15);
           if (state === 'play') for (const p of alive()) if (Math.hypot(p.x - h.x, p.z - h.z) < h.r + 0.3 && p.y < 0.9) as(p, () => hurtPlayer(h.dmg, { x: h.x, z: h.z, kind: 'hazard' }));   // jump to dodge the shockwave
-        } else {
+        } else if (k === 'frost') {
+          for (let i = 0; i < 32; i++) { const a = i / 32 * 6.283; burst(h.x + Math.cos(a) * h.r * 0.9, 0.3, h.z + Math.sin(a) * h.r * 0.9, 0xbfefff, 1, 4, 3); }
+          sfx.special(); shake = Math.max(shake, 10);
+          if (state === 'play') for (const p of alive()) if (Math.hypot(p.x - h.x, p.z - h.z) < h.r && p.y < 1.5 && p.inv <= 0) as(p, () => { hurtPlayer(h.dmg, { x: h.x, z: h.z, kind: 'hazard' }); p.slowT = 2.5; floater(p.x, 3, p.z, 'FROZEN — slowed', '#9fe6ff', 16); });
+        } else if (k === 'bolt') {
           const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 16, 8), new THREE.MeshBasicMaterial({ color: 0xcdf3ff, fog: false })); bolt.position.set(h.x, 8, h.z); scene.add(bolt); h.fx = bolt;
           burst(h.x, 0.6, h.z, 0x99e6ff, 14, 6, 3); sfx.special(); shake = Math.max(shake, 8);
           if (state === 'play') for (const p of alive()) if (Math.hypot(p.x - h.x, p.z - h.z) < h.r && p.y < 3) as(p, () => hurtPlayer(h.dmg, { x: h.x, z: h.z, kind: 'hazard' }));
-        }
+        }                                                                              // 'line' only fades: the charge itself does the damage
       }
     } else h.fill.material.opacity = Math.max(0, 0.65 - (h.t - h.warn) * 2.2);
   }
@@ -1092,6 +1166,9 @@ function pickAbility(e, d) {
   if (list.includes('slam')) return d < 10 ? 'slam' : null;
   if (list.includes('blink')) return d > 3.2 ? 'blink' : null;
   if (list.includes('wave')) return d > 4.5 ? 'wave' : null;
+  if (list.includes('charge')) return d > 5 ? 'charge' : null;
+  if (list.includes('fan')) { const a = list[e.abIdx % list.length]; return a === 'fan' && d < 4 ? 'dive' : a; }
+  if (list.includes('nova')) { const a = list[e.abIdx % list.length]; return a === 'nova' && d > 8 ? 'shards' : a; }
   const a = list[e.abIdx % list.length];
   if (a === 'summon' && enemies.filter(o => !o.T.boss && o.st !== 'dead').length >= 4) { e.abIdx++; return 'lightning'; }
   return a;
@@ -1106,6 +1183,11 @@ function startAbility(e, a) {
     const n = e.phase2 ? 6 : 4; addHazard('bolt', p.x, p.z, 2.1, 1.1, 20 * e.dmgMul);
     for (let i = 0; i < n; i++) { const a2 = rnd(0, 6.283), r = rnd(2.5, 7), q = { x: p.x + Math.cos(a2) * r, z: p.z + Math.sin(a2) * r }; clampArena(q, ARENA - 1); addHazard('bolt', q.x, q.z, 2.1, rnd(1.1, 1.7), 20 * e.dmgMul); }
   } else if (a === 'summon') { e.t = 0.8; sfx.boss(); burst(e.x, 1.5, e.z, 0xffd24a, 24, 6, 2); }
+  else if (a === 'fan') { e.t = 0.6 * e.windMul; sfx.warn(); floater(e.x, 4, e.z, 'FEATHERS!', '#ffffff', 18); }
+  else if (a === 'dive') { e.t = 1.0; e.dive = { x: p.x, z: p.z }; addHazard('dive', p.x, p.z, 2.4, e.t, 22 * e.dmgMul); sfx.warn(); floater(e.x, 5, e.z, 'DIVE — JUMP!', '#ffd24a', 20); }
+  else if (a === 'nova') { e.t = 0.95; addHazard('frost', e.x, e.z, 5.6, e.t, 16 * e.dmgMul); sfx.warn(); floater(e.x, 4.2, e.z, 'FROST NOVA — RUN!', '#9fe6ff', 20); }
+  else if (a === 'shards') { e.t = 0.7; sfx.warn(); floater(e.x, 4, e.z, 'ICE SHARDS — JUMP!', '#9fe6ff', 18); }
+  else if (a === 'charge') { e.cdx = p.x - e.x; e.cdz = p.z - e.z; e.t = 0.9; addHazard('line', e.x, e.z, 1.3, e.t, 0, Math.atan2(e.cdx, e.cdz)); sfx.warn(); floater(e.x, 4.2, e.z, 'CHARGE — SIDESTEP!', '#ff9a6a', 20); }
 }
 function finishAbility(e) {
   const a = e.ab, p = player; e.ab = null; e.abCd = Math.max(1.8, (e.T.abCd || 4) * e.cdMul);
@@ -1114,6 +1196,19 @@ function finishAbility(e) {
     e.face = Math.atan2(p.x - e.x, p.z - e.z); burst(e.x, 1.2, e.z, 0xb04aff, 14, 5); sfx.warn();
     e.st = 'windup'; e.t = 0.25; e.shoot = false; e.hitDone = false; return;                 // strike from behind right after reappearing
   }
+  if (a === 'fan') {
+    const base = Math.atan2(p.x - e.x, p.z - e.z);
+    for (let i = -2; i <= 2; i++) { const ang = base + i * 0.28, m = makeShuriken(0xffffff); m.position.set(e.x + Math.sin(ang) * 1.2, 1.2, e.z + Math.cos(ang) * 1.2); scene.add(m); projs.push({ owner: 'e', mesh: m, vx: Math.sin(ang) * 13, vz: Math.cos(ang) * 13, life: 3, dmg: 9 * e.dmgMul }); }
+    sfx.star(); sfx.swing(); e.st = 'recover'; e.t = 0.6; return;
+  }
+  if (a === 'dive') { if (e.dive) { e.x = e.dive.x; e.z = e.dive.z; } e.y = 0.3; e.landT = 1.5; e.expose = 1.5; burst(e.x, 0.4, e.z, 0xffe070, 24, 7, 3); floater(e.x, 3.4, e.z, 'EXPOSED!', '#ffd24a', 20); e.st = 'recover'; e.t = 1.4; return; }
+  if (a === 'nova') { e.st = 'recover'; e.t = 0.9; return; }
+  if (a === 'shards') {
+    const off = e.abIdx * 0.3;
+    for (let i = 0; i < 10; i++) { const ang = i / 10 * 6.283 + off, m = makeShuriken(0x99e6ff); m.position.set(e.x + Math.sin(ang) * 1.3, 1.2, e.z + Math.cos(ang) * 1.3); scene.add(m); projs.push({ owner: 'e', mesh: m, vx: Math.sin(ang) * 9, vz: Math.cos(ang) * 9, life: 3, dmg: 9 * e.dmgMul }); }
+    sfx.star(); e.st = 'recover'; e.t = 0.7; return;
+  }
+  if (a === 'charge') { e.st = 'charge'; e.t = 0.9; e.hitC = new Set(); const l = Math.hypot(e.cdx, e.cdz) || 1; e.cdx /= l; e.cdz /= l; sfx.dash(); return; }
   if (a === 'wave') {
     const m = makeShuriken(0x77ddff); m.scale.set(2.6, 1, 2.6); m.position.set(e.x + Math.sin(e.face) * 1.5, 1.1, e.z + Math.cos(e.face) * 1.5); scene.add(m);
     projs.push({ owner: 'e', mesh: m, vx: Math.sin(e.face) * 15, vz: Math.cos(e.face) * 15, life: 2.5, dmg: 20 * e.dmgMul, r: 1.5 }); sfx.star(); sfx.swing();
@@ -1130,6 +1225,13 @@ function decorateBoss(rig, type) {
   if (type === 'oni') { mk(cone(0.07, 0.32), 0xf0e6c8, 0.13, 1.27, 0.05, 0, -0.45); mk(cone(0.07, 0.32), 0xf0e6c8, -0.13, 1.27, 0.05, 0, 0.45); mk(new THREE.BoxGeometry(0.66, 0.16, 0.4), 0x3a1a1a, 0, 0.72, 0); }
   else if (type === 'phantom') { mk(cone(0.1, 0.36), 0xffffff, 0.14, 1.28, 0, 0, -0.2); mk(cone(0.1, 0.36), 0xffffff, -0.14, 1.28, 0, 0, 0.2); mk(new THREE.BoxGeometry(0.18, 0.18, 0.75), 0xffffff, 0, 0.15, -0.4, 0.5, 0); }
   else if (type === 'samurai') { mk(new THREE.BoxGeometry(0.42, 0.14, 0.42), 0x2a2f3c, 0.4, 0.78, 0); mk(new THREE.BoxGeometry(0.42, 0.14, 0.42), 0x2a2f3c, -0.4, 0.78, 0); mk(new THREE.BoxGeometry(0.58, 0.5, 0.36), 0x55607a, 0, 0.38, 0); mk(new THREE.BoxGeometry(0.05, 0.42, 0.06), 0xffd24a, 0.11, 1.3, 0.08, 0, -0.6); mk(new THREE.BoxGeometry(0.05, 0.42, 0.06), 0xffd24a, -0.11, 1.3, 0.08, 0, 0.6); }
+  else if (type === 'tengu') {
+    mk(cone(0.09, 0.5), 0xcc3a3a, 0, 1.0, 0.34, Math.PI / 2, 0); mk(cone(0.07, 0.3), 0xffffff, 0, 1.3, 0, 0, 0);
+    const wing = sx => { const g = new THREE.Group(); g.position.set(sx * 0.3, 0.75, -0.2); const m = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 0.8), new THREE.MeshStandardMaterial({ color: 0x1a1a2a, roughness: 0.6 })); rig.mats.push(m.material); m.position.x = sx * 0.75; m.castShadow = true; g.add(m); rig.upper.add(g); return g; };
+    rig.wings = [wing(1), wing(-1)];
+  }
+  else if (type === 'frost') { for (const [x, h] of [[-0.2, 0.26], [-0.1, 0.36], [0, 0.46], [0.1, 0.36], [0.2, 0.26]]) mk(cone(0.05, h), 0xbfefff, x, 1.28, 0.02); mk(new THREE.BoxGeometry(0.8, 1.1, 0.04), 0xe8f6ff, 0, 0.3, -0.22); mk(cone(0.1, 0.4), 0x99e6ff, 0.42, 0.9, 0, 0, -0.9); mk(cone(0.1, 0.4), 0x99e6ff, -0.42, 0.9, 0, 0, 0.9); }
+  else if (type === 'berserker') { for (const x of [-0.14, 0, 0.14]) mk(cone(0.05, 0.3), 0xff3030, x, 1.28, 0, 0, x * 3); mk(cone(0.12, 0.5), 0x2a0a0a, 0.44, 0.88, 0, 0, -1.1); mk(cone(0.12, 0.5), 0x2a0a0a, -0.44, 0.88, 0, 0, 1.1); mk(new THREE.BoxGeometry(0.6, 0.14, 0.38), 0x2a0a0a, 0, 0.7, 0); }
   else if (type === 'shogun') { for (const x of [-0.14, 0, 0.14]) mk(cone(0.06, x === 0 ? 0.34 : 0.26), 0xffd24a, x, 1.27, 0.02); mk(new THREE.BoxGeometry(0.72, 0.98, 0.04), 0x7a1a30, 0, 0.32, -0.21); mk(new THREE.BoxGeometry(0.4, 0.14, 0.4), 0xffd24a, 0.4, 0.78, 0); mk(new THREE.BoxGeometry(0.4, 0.14, 0.4), 0xffd24a, -0.4, 0.78, 0); }
 }
 
@@ -1147,6 +1249,11 @@ function updateEnemies(dt) {
     if (T.boss && !e.phase2 && e.st !== 'dead' && e.hp < e.maxHp * 0.5) { e.phase2 = true; e.spd *= 1.2; e.cdMul *= 0.75; sfx.boss(); shake = 14; floater(e.x, 3.6 * T.scale, e.z, 'ENRAGED!', '#ff5a3a', 24); burst(e.x, 1.5, e.z, 0xff5a3a, 30, 8, 2); }
     e.vy -= 28 * dt; e.x += e.vx * dt; e.z += e.vz * dt; e.y += e.vy * dt;
     if (e.y <= 0) { e.y = 0; e.vy = 0; e.ground = true; }
+    e.expose -= dt;
+    if (T.flying && e.st !== 'dead') {                                              // Wind Tengu hovers, rises before a dive and lands exposed
+      const hy = e.landT > 0 ? 0 : (e.ab === 'dive' ? 3.6 : 1.0 + 0.25 * Math.sin(time * 3 + e.seed)); e.landT -= dt;
+      e.vy = 0; e.y += (hy - e.y) * Math.min(1, dt * (e.ab === 'dive' ? 3 : 5)); e.ground = e.y < 0.15;
+    }
     if (e.st === 'dead') { e.t += dt; e.fade = e.t / 0.9; e.vx *= 0.97; e.vz *= 0.97; continue; }
     if (e.st === 'walk' || e.st === 'windup' || e.st === 'recover') { const k = Math.min(1, dt * 10); e.vx -= e.vx * k; e.vz -= e.vz * k; }
     if (state !== 'play') { e.vx *= 0.9; e.vz *= 0.9; continue; }
@@ -1155,6 +1262,7 @@ function updateEnemies(dt) {
     const attackers = enemies.filter(o => o !== e && (o.st === 'windup' || o.st === 'strike')).length;
     if (e.type === 'dummy') { e.face += angDiff(toP, e.face) * Math.min(1, dt * 4); if (e.st === 'hurt') { e.t -= dt; if (e.t <= 0) e.st = 'walk'; } e.vx *= 0.9; e.vz *= 0.9; continue; }
     if (e.st === 'hurt') { e.t -= dt; e.vx *= 0.9; e.vz *= 0.9; if (e.t <= 0) { e.st = 'walk'; e.cd = rnd(0.2, 0.6); } continue; }
+    if (e.st === 'stun') { e.t -= dt; e.vx *= 0.9; e.vz *= 0.9; if (e.t <= 0) { e.st = 'walk'; e.cd = rnd(0.4, 0.8); } continue; }
     if (e.unaware) {                                                          // patrol
       if (e.wait > 0) { e.wait -= dt; e.face += Math.sin(time * 1.3 + e.seed * 7) * dt * 0.8; if (e.wait <= 0 || !e.pt) { const a = rnd(0, 6.283), r = rnd(2, 12); e.pt = { x: Math.cos(a) * r, z: Math.sin(a) * r }; e.wait = 0; } }
       else if (e.pt) { const ax = e.pt.x - e.x, az = e.pt.z - e.z, ad = Math.hypot(ax, az); e.face += angDiff(Math.atan2(ax, az), e.face) * Math.min(1, dt * 5); const sp = T.speed * 0.45 * e.spd; e.x += ax / (ad || 1) * sp * dt; e.z += az / (ad || 1) * sp * dt; e.vx = ax / (ad || 1) * sp * 0.5; e.vz = az / (ad || 1) * sp * 0.5; if (ad < 0.6) e.wait = rnd(1, 2.5); }
@@ -1199,6 +1307,12 @@ function updateEnemies(dt) {
         if (!e.chained && Math.random() < e.chain) { e.chained = true; e.st = 'windup'; e.t = 0.2 + 0.1 * e.windMul; e.shoot = false; e.hitDone = false; }
         else { e.chained = false; e.st = 'recover'; e.t = (T.boss ? 0.55 : 0.45) * Math.max(0.6, e.windMul); }
       }
+    } else if (e.st === 'charge') {                                                 // Crimson Berserker: straight-line charge; smashing the wall leaves him stunned and exposed
+      e.t -= dt; const sp = 19 * e.spd; e.x += e.cdx * sp * dt; e.z += e.cdz * sp * dt; e.vx = e.cdx * sp * 0.3; e.vz = e.cdz * sp * 0.3; e.face = Math.atan2(e.cdx, e.cdz);
+      if (Math.random() < 0.6) burst(e.x, 0.3, e.z, 0xff6a3a, 1, 3);
+      for (const q of alive()) if (!e.hitC.has(q) && Math.hypot(q.x - e.x, q.z - e.z) < 1.7 && Math.abs(q.y - e.y) < 1.8) { e.hitC.add(q); as(q, () => hurtPlayer(T.dmg * 1.2 * e.dmgMul, e)); }
+      if (Math.hypot(e.x, e.z) > ARENA + 0.8) { clampArena(e, ARENA + 0.8); e.st = 'stun'; e.t = 2.2; e.expose = 2.2; shake = 18; sfx.heavy(); burst(e.x, 1.2, e.z, 0xffb070, 30, 8, 3); floater(e.x, 4, e.z, 'WALL SMASH! EXPOSED', '#ffd24a', 22); }
+      else if (e.t <= 0) { e.st = 'recover'; e.t = 0.8; }
     } else if (e.st === 'recover') { e.t -= dt; if (e.t <= 0) { e.st = 'walk'; e.cd = rnd(T.cd[0], T.cd[1]) * e.cdMul; } }
   }
   player = players[0];
@@ -1389,6 +1503,7 @@ function drawHUD() {
   for (const e of enemies) if (e.st !== 'dead') {
     const s = project(e.x, e.y + 2.5 * e.T.scale, e.z); if (!s) continue;
     if (!e.T.boss && e.type !== 'dummy') { bar(s.x - 18, s.y, 36, 4, e.hp / e.maxHp, '#ff5a5a'); }
+    if (e.expose > 0) text('EXPOSED ×1.6', s.x, s.y - 30, 13, '#ffd24a');
     if (e.unaware) text('?', s.x, s.y - 8, 24, '#ffd24a');
     else if (e.st === 'windup') text(e.shoot ? '»' : '!', s.x, s.y - 8, 28, '#ff3b3b');
   }
