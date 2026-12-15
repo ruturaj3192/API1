@@ -97,7 +97,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
     fun render(dt: Float, time: Float) {
         ui.clear(); sb.projectionMatrix = cam.combined; sb.begin(); sb.enableBlending()
         if (g.state == "title") {
-            when (g.screen) { "help" -> drawHelp(); "settings" -> drawSettings(); "profile" -> drawProfile(); else -> drawTitle() }
+            when (g.screen) { "story" -> drawStory(); "help" -> drawHelp(); "settings" -> drawSettings(); "profile" -> drawProfile(); else -> drawTitle() }
             drawToasts(); sb.end(); return
         }
         drawWeatherAndParticles(dt, time)
@@ -154,6 +154,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         if (g.combo > 1) text("${g.combo} HIT", ER - 12, (if (g.training) 30f else 30f + 30f * hudK) + ET, (22 + min(g.combo, 10)) * hudK, 0xffd77a, 1)
         val boss = g.enemies.firstOrNull { it.T.boss && !it.dead }
         if (boss != null) { bar(CX - 200, 58 + ET, 400f, 12f, boss.hp / boss.maxHp, if (boss.phase2) 0xff5a3a else 0xffcf3a); text(boss.name, CX, 88 + ET, 12f, if (boss.phase2) 0xff5a3a else 0xffcf3a) }
+        if (g.banner > 0f && g.bannerSub.isNotEmpty()) text(g.bannerSub, CX, 248f, 18f, 0xb9adff, 0, min(1f, g.banner))
         if (g.banner > 0f) { val t = g.bannerText; text(t, CX, 210f, if (t.length > 40) 24f else if (t.length > 26) 32f else if (t.length > 12) 44f else 70f, 0xcfc8ff, 0, min(1f, g.banner)) }
         if (g.training) drawTrainPanel()
         // pause button
@@ -198,7 +199,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         val sel = g.settings.map; val mapName = if (sel == "random") "Random map" else MAPS[sel]?.name ?: "Bamboo Courtyard"; val twist = if (sel == "random") "A different map every run" else MAPS[sel]?.twist ?: ""
         uiBtn(CX - 210, 482f, 46f, 34f, "◄", 0x1c1830, size = 18f) { g.cycleMap(-1) }; uiBtn(CX + 210, 482f, 46f, 34f, "►", 0x1c1830, size = 18f) { g.cycleMap(1) }
         text("MAP: $mapName", CX, 481f, 19f); text(twist, CX, 501f, 11f, 0x9a96c0)
-        uiBtn(CX, 534f, 220f, 30f, "HOW TO PLAY", 0x1c1830, size = 14f) { g.screen = "help" }
+        uiBtn(CX - 120, 534f, 210f, 30f, "HOW TO PLAY", 0x1c1830, size = 14f) { g.screen = "help" }; uiBtn(CX + 120, 534f, 210f, 30f, "BACKSTORY", 0x1c1830, 0xffd77a, size = 14f) { titleAction("story") }
         val dm = DAILY_MODS[dailyNum() % DAILY_MODS.size]; text("Today's daily: ${dm.name} — ${dm.desc} · map: ${MAPS[MAP_ORDER[dailyNum() % MAP_ORDER.size]]!!.name}", CX, 563f, 12f, 0xd0b0ff)
         val best = g.profile.board["fight"]?.firstOrNull()?.s ?: 0; text(if (best > 0) "Best fight score: $best   ·   Best wave: ${g.profile.bestWave}" else "Pick a mode to begin", CX, 581f, 13f, 0x9a96c0)
     }
@@ -210,8 +211,24 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         if (nxt != null) { bar(x - w / 2, y + 2, w, 7f, (xp - r.xp).toFloat() / (nxt.xp - r.xp), r.color); text("$xp / ${nxt.xp} XP  →  ${nxt.name}", x, y + 22, 11f, 0x9a96c0) }
         else text("$xp XP — highest rank reached", x, y + 18, 11f, 0x9a96c0)
     }
-    fun titleAction(id: String) { when (id) { "profile", "settings", "help" -> g.screen = id; else -> g.startRun(id) } }
+    fun titleAction(id: String) { when (id) { "profile", "settings", "help" -> g.screen = id; "story" -> { g.storyPage = 0; g.screen = "story" }; else -> g.startRun(id) } }
 
+    /** Wrapped paragraph; y is the top of the first line. */
+    private fun paragraph(t: String, x: Float, y: Float, size: Float, hex: Int, w: Float, a: Float = 1f) {
+        font.data.setScale(size / 72f); font.setColor(((hex shr 16) and 255) / 255f, ((hex shr 8) and 255) / 255f, (hex and 255) / 255f, a)
+        layout.setText(font, t, font.color, w, com.badlogic.gdx.utils.Align.left, true); font.draw(sb, layout, x, y)
+    }
+    private fun drawStory() {
+        val i = g.storyPage.coerceIn(0, STORY.size - 1); val pg = STORY[i]
+        dimAll(0.93f); text(HERO_NAME.uppercase(), CX, 46f, 30f, 0xcfc8ff); text(HERO_TITLE, CX, 70f, 15f, 0x9a96c0)
+        text(pg.title, CX, 130f, 30f, 0xffd77a); rect(CX - 60, 142f, 120f, 2f, 0xffd77a, 0.6f)
+        paragraph(pg.text, CX - 330, 168f, 19f, 0xe6e6f0, 660f)
+        for (k in STORY.indices) disc(CX - (STORY.size - 1) * 9 + k * 18, 520f, if (k == i) 5f else 3.5f, if (k == i) 0xffd77a else 0x444455)
+        if (i > 0) uiBtn(CX - 230, 560f, 150f, 38f, "◄ BACK", size = 16f) { g.storyPage-- }
+        if (i < STORY.size - 1) uiBtn(CX + 230, 560f, 150f, 38f, "NEXT ►", 0x3a2f78, 0x9b8cff, 16f) { g.storyPage++ } else uiBtn(CX + 230, 560f, 150f, 38f, "BEGIN", 0x3a6a3a, 0x8fe38f, 16f) { closeStory() }
+        uiBtn(CX, 560f, 120f, 34f, "SKIP", 0x1c1830, size = 14f) { closeStory() }
+    }
+    private fun closeStory() { g.screen = null; g.profile.storySeen = true; g.save() }
     private fun drawHelp() {
         dimAll(0.9f); text("TOUCH CONTROLS", CX, 60f, 36f, 0xcfc8ff)
         val l = listOf("MOVE" to "Touch and drag anywhere on the left half — the stick appears under your thumb", "CAMERA" to "Drag on empty space on the right to turn the camera",

@@ -38,7 +38,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     var curMap = "bamboo"
     var camYaw = 0f; var shake = 0f; var hitStop = 0f; var banner = 0f; var bannerText = ""; var darken = 0f; var flash = 0f; var slowT = 0f; var tScale = 1f
     var wave = 0; var score = 0; var combo = 0; var comboT = 0f; var kills = 0; var time = 0f; var overT = 0f; var curTier = 0
-    var runXp = 0
+    var runXp = 0; var bannerSub = ""; var storyPage = 0
     var bossHit = false; var bossesDown = 0; var surviveT = 0f; var nextBossT = 90f; var bossIdx = 0; var perkT = 50f; var lastRank = -1
     val spawnQ = ArrayList<String>(); var spawnT = 0f
     var perkChoices: List<Perk> = emptyList(); private var perkThen: (() -> Unit)? = null
@@ -68,7 +68,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     fun addXp(n: Int) {
         if (training || n <= 0) return
         val before = rankIndex(profile.xp); profile.xp += n; runXp += n; val after = rankIndex(profile.xp)
-        if (after > before) { val r = RANKS[after]; toast("RANK UP — ${r.name}!"); sfx.play("wave"); sfx.play("parry"); floater(p.x, 3.4f, p.z, "RANK UP: ${r.name}", r.color, 22f); save() }
+        if (after > before) { val r = RANKS[after]; toast("RANK UP — ${r.name}!"); RANK_LORE[after]?.let { toast(it) }; sfx.play("wave"); sfx.play("parry"); floater(p.x, 3.4f, p.z, "RANK UP: ${r.name}", r.color, 22f); save() }
     }
     fun unlock(id: String) { if (profile.ach.add(id)) { addXp(100); save(); toast("ACHIEVEMENT — " + ACHS.first { it.id == id }.name); sfx.play("parry") } }
     private fun R() = Rand.f()
@@ -193,10 +193,10 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         spawnQ.clear()
         if (mode == "rush") {
             val bi = wave - 1; val t = BOSS_ORDER[bi % BOSS_ORDER.size]; curTier = bi / BOSS_ORDER.size
-            bannerText = "BOSS $wave — ${if (curTier > 0) "ASCENDED " else ""}${TYPES[t]!!.name}"; banner = 2.6f; sfx.bossIn(t); spawnQ.add(t); spawnT = 1.5f; return
+            bannerText = "BOSS $wave — ${if (curTier > 0) "ASCENDED " else ""}${TYPES[t]!!.name}"; bannerSub = BOSS_LORE[t] ?: ""; banner = 2.6f; sfx.bossIn(t); spawnQ.add(t); spawnT = 1.5f; return
         }
         val boss = wave % 5 == 0; val bossType = BOSS_ORDER[((wave / 5 - 1).coerceAtLeast(0)) % BOSS_ORDER.size]; curTier = if (boss) bossTier(wave) else 0
-        bannerText = if (boss) "BOSS — ${if (curTier > 0) "ASCENDED " else ""}${TYPES[bossType]!!.name}" else "WAVE $wave"; banner = 2.6f
+        bannerText = if (boss) "BOSS — ${if (curTier > 0) "ASCENDED " else ""}${TYPES[bossType]!!.name}" else "WAVE $wave"; bannerSub = if (boss) BOSS_LORE[bossType] ?: "" else ""; banner = 2.6f
         if (boss) sfx.bossIn(bossType)
         val grunts = 2 + floor(wave * 1.2f).toInt(); val fast = if (wave >= 2) wave / 2 else 0
         repeat(grunts) { spawnQ.add("grunt") }; repeat(fast) { spawnQ.add("fast") }
@@ -410,7 +410,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             music.wave = wave; spawnT -= dt; val cap = min(10, 4 + wave / 2)
             if (spawnT <= 0f && nAlive < cap) { val r = R(); spawnEnemy(if (r < 0.55f) "grunt" else if (r < 0.85f) "fast" else (if (wave >= 4) "brute" else "grunt")); spawnT = max(0.5f, 2.4f - surviveT * 0.012f) }
             nextBossT -= dt
-            if (nextBossT <= 0f && enemies.none { it.T.boss && !it.dead }) { curTier = bossIdx / BOSS_ORDER.size; val t = BOSS_ORDER[bossIdx % BOSS_ORDER.size]; bossIdx++; bannerText = "BOSS — " + TYPES[t]!!.name; banner = 2.4f; sfx.bossIn(t); spawnEnemy(t); nextBossT = 100f }
+            if (nextBossT <= 0f && enemies.none { it.T.boss && !it.dead }) { curTier = bossIdx / BOSS_ORDER.size; val t = BOSS_ORDER[bossIdx % BOSS_ORDER.size]; bossIdx++; bannerText = "BOSS — " + TYPES[t]!!.name; bannerSub = BOSS_LORE[t] ?: ""; banner = 2.4f; sfx.bossIn(t); spawnEnemy(t); nextBossT = 100f }
             perkT -= dt; if (perkT <= 0f) { perkT = 55f; openPerks(null) }
             return
         }

@@ -74,19 +74,19 @@ fun rankIndex(xp: Int): Int { var r = 0; for ((i, k) in RANKS.withIndex()) if (x
 
 /** Lifetime progress. Saved in the app's private preferences. */
 class Profile {
-    var xp = 0; var bestWave = 0; var kills = 0; var parries = 0; var maxCombo = 0; var stealthKills = 0; var runs = 0; var skin = "shadow"
+    var storySeen = false; var xp = 0; var bestWave = 0; var kills = 0; var parries = 0; var maxCombo = 0; var stealthKills = 0; var runs = 0; var skin = "shadow"
     val bossKills = HashMap<String, Int>(); val ach = HashSet<String>(); val mapWave5 = HashSet<String>()
     val board = HashMap<String, ArrayList<ScoreRow>>()
 
     fun load(p: Preferences) {
-        xp = p.getInteger("xp"); bestWave = p.getInteger("bestWave"); kills = p.getInteger("kills"); parries = p.getInteger("parries"); maxCombo = p.getInteger("maxCombo")
+        storySeen = p.getBoolean("storySeen", false); xp = p.getInteger("xp"); bestWave = p.getInteger("bestWave"); kills = p.getInteger("kills"); parries = p.getInteger("parries"); maxCombo = p.getInteger("maxCombo")
         stealthKills = p.getInteger("stealthKills"); runs = p.getInteger("runs"); skin = p.getString("skin", "shadow")
         p.getString("bossKills", "").split(",").filter { it.contains(":") }.forEach { val (k, v) = it.split(":"); bossKills[k] = v.toInt() }
         ach.addAll(p.getString("ach", "").split(",").filter { it.isNotEmpty() }); mapWave5.addAll(p.getString("mapWave5", "").split(",").filter { it.isNotEmpty() })
         for (m in listOf("fight", "rush", "survival", "daily")) board[m] = ArrayList(p.getString("board_$m", "").split(";").filter { it.contains("|") }.map { val a = it.split("|"); ScoreRow(a[0].toInt(), a[1], a[2]) })
     }
     fun save(p: Preferences) {
-        p.putInteger("xp", xp); p.putInteger("bestWave", bestWave); p.putInteger("kills", kills); p.putInteger("parries", parries); p.putInteger("maxCombo", maxCombo)
+        p.putBoolean("storySeen", storySeen); p.putInteger("xp", xp); p.putInteger("bestWave", bestWave); p.putInteger("kills", kills); p.putInteger("parries", parries); p.putInteger("maxCombo", maxCombo)
         p.putInteger("stealthKills", stealthKills); p.putInteger("runs", runs); p.putString("skin", skin)
         p.putString("bossKills", bossKills.entries.joinToString(",") { "${it.key}:${it.value}" }); p.putString("ach", ach.joinToString(",")); p.putString("mapWave5", mapWave5.joinToString(","))
         for ((m, rows) in board) p.putString("board_$m", rows.joinToString(";") { "${it.s}|${it.w}|${it.d}" })

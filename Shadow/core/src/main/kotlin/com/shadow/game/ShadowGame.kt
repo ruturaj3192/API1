@@ -26,6 +26,7 @@ class ShadowGame : ApplicationAdapter() {
         Gdx.input.setCatchKey(Input.Keys.BACK, true)
         Gdx.input.inputProcessor = Touch()
         music.start(); music.paused = false
+        if (!profile.storySeen && System.getenv("SHADOW_BOT") == null) { game.storyPage = 0; game.screen = "story" }      // first launch: tell the backstory
         debug = DebugBot.fromEnv(game)
         resize(Gdx.graphics.width, Gdx.graphics.height)
     }

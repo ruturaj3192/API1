@@ -39,6 +39,7 @@ class DebugBot(private val g: Game, private val script: List<String>, private va
             "release" -> { g.ctl.up(arg); step++ }
             "pick" -> { g.pickPerk(arg.toInt()); step++ }
             "log" -> { Gdx.app.log("BOT", "state=${g.state} wave=${g.wave} hp=${g.p.hp.toInt()} score=${g.score} enemies=${g.enemies.count { !it.dead }} screen=${g.screen} map=${g.curMap}"); step++ }
+            "story" -> { g.goTitle(); g.storyPage = arg.toInt(); g.screen = "story"; step++ }
             "xp" -> { g.profile.xp = arg.toInt(); step++ }
             "title" -> { g.goTitle(); step++ }
             "die" -> { g.p.inv = 0f; g.hurtPlayer(9999f, g.p.x + 1f, g.p.z, hazard = true); step++ }
