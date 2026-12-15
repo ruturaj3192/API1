@@ -161,7 +161,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         p.apply {
             alive = true; x = 0f; z = 6f; y = 0f; vx = 0f; vz = 0f; vy = 0f; face = PIf; hp = 100f; maxHp = 100f; st = "idle"; atkT = 0f; stage = 0; comboWin = 0f; buf = 0f
             dashT = 0f; dashCd = 0f; inv = 0f; block = false; hurtT = 0f; ammo = 5; ammoT = 0f; starCd = 0f; meter = 0f; ground = true; specT = 0f; t = 0f; fade = 0f
-            sneak = false; slowT = 0f; sp = null; perks.clear(); weapon = "katana"; r = 0.5f; skillT = 0f
+            energy = 100f; energyDelay = 0f; lowFlash = 0f; sneak = false; slowT = 0f; sp = null; perks.clear(); weapon = "katana"; r = 0.5f; skillT = 0f
             for (k in listOf("rise", "sweep", "step", "cres")) spCd[k] = 0f
         }
         rebuildPlayerLook()
@@ -355,6 +355,14 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (p.hp <= 0f && p.alive) { p.hp = 0f; p.alive = false; p.st = "dead"; p.t = 0f; p.fade = 0f; p.sp = null; gameOver() }
     }
 
+    // ----- energy: every move costs some, it refills when you stop spending -----
+    val maxEnergy get() = 100f + 25f * pk("energy")
+    private fun spend(n: Float): Boolean {
+        if (training && inf) return true
+        if (p.energy < n) { if (p.lowFlash <= 0f) { floater(p.x, 3.1f, p.z, "NO ENERGY", 0xff8a6a, 16f); sfx.play("warn") }; p.lowFlash = 0.6f; return false }
+        p.energy -= n; p.energyDelay = 0.7f; return true
+    }
+
     // ----- input helpers -----
     private fun moveVec(): FloatArray {
         var ix = ctl.stickX; var iz = ctl.stickY
@@ -426,6 +434,10 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         for (k in pl.spCd.keys.toList()) pl.spCd[k] = pl.spCd[k]!! - dt
         if (training && god) pl.hp = pl.maxHp
         val maxAmmo = 5 + 2 * pk("stars"); if (training && inf) { pl.meter = 100f; pl.ammo = maxAmmo }
+        pl.lowFlash = max(0f, pl.lowFlash - dt)
+        if (training && inf) pl.energy = maxEnergy
+        if (pl.energyDelay > 0f) pl.energyDelay -= dt else pl.energy = min(maxEnergy, pl.energy + 24f * (1 + 0.3f * pk("energy")) * dt)
+        pl.energy = min(pl.energy, maxEnergy)
         pl.dashCd -= dt; pl.inv -= dt; pl.starCd -= dt; pl.buf -= dt; pl.comboWin -= dt; pl.slowT = max(0f, pl.slowT - dt); pl.skillT = max(0f, pl.skillT - dt)
         if (pl.ammo < maxAmmo) { pl.ammoT += dt * (1 + 0.4f * pk("stars")); if (pl.ammoT > 2f) { pl.ammo++; pl.ammoT = 0f } }
         if (ctl.press.remove("skill")) { pl.skillT = 0.35f; ctl.press.add("attack") }
@@ -435,7 +447,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (pl.hurtT > 0f) { pl.hurtT -= dt; if (pl.hurtT <= 0f) pl.st = "idle" }
         else if (pl.specT > 0f) { pl.specT -= dt; pl.vx = 0f; pl.vz = 0f }
         else {
-            if (ctl.press.contains("dash") && pl.dashCd <= 0f && pl.dashT <= 0f) {
+            if (ctl.press.contains("dash") && pl.dashCd <= 0f && pl.dashT <= 0f && spend(20f)) {
                 val dl = pk("dashm"); pl.dashT = 0.2f; pl.dashCd = 0.7f * 0.7f.pow(dl); pl.inv = max(pl.inv, 0.28f + 0.06f * dl); pl.atkT = 0f; pl.sp = null; pl.st = "dash"
                 if (iv[2] > 0.1f) { pl.dx = iv[0] / iv[2]; pl.dz = iv[1] / iv[2] } else { pl.dx = sin(pl.face); pl.dz = cos(pl.face) }
                 pl.face = atan2(pl.dx, pl.dz); evDash++; sfx.play("dash"); burst(pl.x, 0.6f, pl.z, 0x6a5acd, 8, 3f)
@@ -447,9 +459,9 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
                 if (!pl.hitDone && prog >= 0.4f) { pl.hitDone = true; playerStrike() }
                 pl.atkT -= dt; pl.vx *= 0.9f; pl.vz *= 0.9f; if (pl.atkT <= 0f) { pl.st = "idle"; pl.comboWin = 0.35f }
             } else {
-                val was = pl.block; pl.block = ctl.isHeld("block") && pl.ground && !modNoBlock; if (pl.block && !was) pl.blockT = 0f
+                val was = pl.block; pl.block = ctl.isHeld("block") && pl.ground && !modNoBlock && (pl.energy > 1f || (training && inf)); if (pl.block && !was) pl.blockT = 0f
                 if (pl.block) {
-                    pl.blockT += dt; pl.vx *= 0.6f; pl.vz *= 0.6f; pl.st = "block"
+                    pl.blockT += dt; if (!(training && inf)) { pl.energy = max(0f, pl.energy - 8f * dt); pl.energyDelay = 0.5f }; pl.vx *= 0.6f; pl.vz *= 0.6f; pl.st = "block"
                     nearestEnemy(7f)?.let { pl.face += angDiff(atan2(it.x - pl.x, it.z - pl.z), pl.face) * min(1f, dt * 10f) }
                 } else {
                     pl.sneak = ctl.isHeld("sneak") && pl.ground
@@ -459,17 +471,17 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
                     if (zn == "water" && pl.ground && iv[2] > 0.1f && Rand.plainF() < dt * 9f) burst(pl.x, 0.15f, pl.z, 0xbfefff, 2, 2.5f, 1.5f)
                     pl.vx += (iv[0] * spd - pl.vx) * k; pl.vz += (iv[1] * spd - pl.vz) * k
                     if (iv[2] > 0.1f) pl.face += angDiff(atan2(iv[0], iv[1]), pl.face) * min(1f, dt * 14f)
-                    if (ctl.press.contains("jump") && pl.ground) { pl.vy = 10f; pl.ground = false; sfx.play("jump") }
+                    if (ctl.press.contains("jump") && pl.ground && spend(8f)) { pl.vy = 10f; pl.ground = false; sfx.play("jump") }
                     val sd = if (pl.buf > 0f) specialDir() else null
                     if (pl.buf > 0f && sd != null && startSpecial(sd)) { /* directional special started */ }
-                    else if (pl.buf > 0f) {
+                    else if (pl.buf > 0f && spend(5f)) {
                         val t = nearestEnemy(4.5f)
                         if (t != null) pl.face = atan2(t.x - pl.x, t.z - pl.z) else if (iv[2] > 0.1f) pl.face = atan2(iv[0], iv[1])
                         pl.stage = if (pl.comboWin > 0f) (pl.stage % 3) + 1 else 1; pl.atkDur = (if (pl.stage == 3) 0.42f else 0.28f) * W_.dur * 0.88f.pow(pk("swift")); pl.atkT = pl.atkDur; pl.hitDone = false; pl.buf = 0f; pl.st = "attack"
                         val lunge = if (pl.stage == 3) 7f else 4.5f; pl.vx = sin(pl.face) * lunge; pl.vz = cos(pl.face) * lunge; sfx.play("swing")
                         trails.add(Trail(pl.x, pl.y + 1.1f, pl.z, pl.face, pl.stage, 0xcfc8ff))
                     }
-                    if (ctl.press.contains("star") && pl.ammo > 0 && pl.starCd <= 0f) {
+                    if (ctl.press.contains("star") && pl.ammo > 0 && pl.starCd <= 0f && spend(8f)) {
                         pl.ammo--; evStar++; pl.starCd = 0.3f; sfx.play("star")
                         val t = nearestEnemy(30f); var yaw = pl.face
                         if (t != null) { val a = atan2(t.x - pl.x, t.z - pl.z); if (abs(angDiff(a, pl.face)) < 1f) yaw = a }
@@ -494,6 +506,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         val d = SPD[type]!!; if ((p.spCd[type] ?: 0f) > 0f) return false
         if ((type == "rise" || type == "sweep") && !p.ground) return false
         val tgt = nearestEnemy(10f); if (type == "step" && tgt == null) return false
+        if (!spend(25f)) return false
         p.spCd[type] = spellCd(type); p.sp = SpState(type, d.third, tgt); p.st = "special"; p.buf = 0f; p.atkT = 0f
         if (tgt != null && type != "sweep") p.face = atan2(tgt.x - p.x, tgt.z - p.z)
         floater(p.x, 3.1f, p.z, d.first, 0xcfc8ff, 18f); sfx.play("swing")

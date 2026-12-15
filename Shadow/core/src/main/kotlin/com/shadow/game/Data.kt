@@ -34,7 +34,7 @@ val PERKS = listOf(
     Perk("surge", "Shadow Surge", "Shadow meter fills 50% faster"), Perk("vital", "Vitality", "+20 max HP and heal 30 now"),
     Perk("fleet", "Fleet Foot", "+10% movement speed"), Perk("cooldown", "Quick Hands", "Specials recharge 25% faster"),
     Perk("dashm", "Phantom Dash", "Dash recharges faster, longer invulnerability"), Perk("stars", "Star Pouch", "+2 shuriken and faster restock"),
-    Perk("vamp", "Blood Moon", "Heal 2 HP for each enemy you defeat"),
+    Perk("vamp", "Blood Moon", "Heal 2 HP for each enemy you defeat"), Perk("energy", "Second Wind", "+25 max energy and faster recovery"),
 )
 
 class Weapon(val key: String, val name: String, val reach: Float, val dur: Float, val dmg: Float, val kb: Float, val blade: Float, val w: Float, val cone: Float)

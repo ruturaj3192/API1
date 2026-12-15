@@ -2,7 +2,7 @@ package com.shadow.game
 
 /** The player's ninja: who they are, and the lore lines used by the game. */
 /** Shown on the title screen so you can tell which build is installed. */
-const val BUILD_TAG = "build 9 · story · tutorial · ranks"
+const val BUILD_TAG = "build 10 · energy bar"
 const val HERO_NAME = "Ren Tsukikage"
 const val HERO_TITLE = "The Last Moon Shadow"
 
@@ -43,7 +43,7 @@ val TUT_STEPS = listOf(
     TutStep("camera", "CAMERA", "Drag on the empty RIGHT side to turn the camera.", "Keyboard: Q / E"),
     TutStep("slash", "SLASH", "Tap SLASH to strike the dummy. Land 3 hits.", "Keyboard: J", 3),
     TutStep("combo", "COMBO", "Tap SLASH three times in a row — the 3rd blow launches them.", "Keep tapping without pausing"),
-    TutStep("dash", "DASH", "Tap DASH to dodge. You cannot be hurt while dashing.", "Keyboard: K"),
+    TutStep("dash", "DASH", "Tap DASH to dodge. You are untouchable while dashing — but it costs ENERGY (the gold bar).", "Keyboard: K"),
     TutStep("star", "SHURIKEN", "Tap STAR to throw a shuriken. They run out, then slowly refill.", "Keyboard: L"),
     TutStep("parry", "PARRY", "The ninja will strike. Tap BLOCK just as the red ! appears to PARRY and stun it.", "Hold BLOCK to guard. Keyboard: B"),
     TutStep("skill", "SKILL", "Hold the stick UP and tap SKILL for Rising Dragon. Down = Sweep, Left = Step, Right = Dash.", "Keyboard: I with W / A / S / D"),

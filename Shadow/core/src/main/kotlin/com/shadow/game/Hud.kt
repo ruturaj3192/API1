@@ -121,10 +121,12 @@ class Hud(val g: Game, val scene: SceneRenderer) {
     private fun drawPlayerBars(x: Float, y: Float) {
         val p = g.p
         text("P1", x, y + 10, 12f, 0xaaaaaa, -1); bar(x + 24, y, 200f, 14f, p.hp / p.maxHp, if (p.hp < p.maxHp * 0.3f) 0xff4a4a else g.scarfColor)
-        bar(x + 54, y + 22, 170f, 8f, p.meter / 100f, if (p.meter >= 100f && floor(g.time * 6).toInt() % 2 == 0) 0xffffff else 0x5ad1ff)
-        val mx = 5 + 2 * g.pk("stars"); for (i in 0 until mx) disc(x + 30 + i * 14, y + 44, 4.5f, if (i < p.ammo) 0xcfd8ff else 0x2a2a3a)
+        val low = p.lowFlash > 0f && floor(g.time * 14).toInt() % 2 == 0
+        text("EN", x, y + 29, 10f, 0xffd24a, -1); bar(x + 24, y + 20, 200f, 9f, p.energy / g.maxEnergy, if (low) 0xff5a4a else if (p.energy < 25f) 0xffa040 else 0xffd24a)
+        bar(x + 54, y + 33, 170f, 7f, p.meter / 100f, if (p.meter >= 100f && floor(g.time * 6).toInt() % 2 == 0) 0xffffff else 0x5ad1ff)
+        val mx = 5 + 2 * g.pk("stars"); for (i in 0 until mx) disc(x + 30 + i * 14, y + 54, 4.5f, if (i < p.ammo) 0xcfd8ff else 0x2a2a3a)
         val pl = PERKS.filter { g.pk(it.id) > 0 }.joinToString(" · ") { it.name.split(" ")[0] + g.pk(it.id) }
-        text(weapon(p.weapon).name + (if (pl.isNotEmpty()) "  |  $pl" else ""), x, y + 62, 10f, 0xbbbbbb, -1)
+        text(weapon(p.weapon).name + (if (pl.isNotEmpty()) "  |  $pl" else ""), x, y + 72, 10f, 0xbbbbbb, -1)
     }
 
     private fun drawGameHud(time: Float) {
@@ -187,7 +189,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         val items = listOf("dummy" to "Dummy", "grunt" to "Grunt", "fast" to "Fast", "brute" to "Brute", "boss" to "Next Boss", "sneaker" to "Unaware foe", "clear" to "Clear all", "lvlDown" to "Level -", "lvlUp" to "Level +",
             "god" to "God mode", "inf" to "Infinite", "weapon" to "Weapon", "perk" to "Max perks", "reset" to "Reset")
         for ((i, it) in items.withIndex()) {
-            val on = when (it.first) { "god" -> g.god; "inf" -> g.inf; else -> null }; val x = EL + 12; val y = 96f + i * 27
+            val on = when (it.first) { "god" -> g.god; "inf" -> g.inf; else -> null }; val x = EL + 12; val y = 124f + i * 26
             rect(x, y, 112f, 24f, if (on == null) 0x1c2a22 else if (on) 0x1f5a35 else 0x3a2230, 0.78f); frame(x, y, 112f, 24f, 0x6ad17a, 1f)
             text(it.second + (if (on == null) "" else if (on) "  ON" else "  OFF"), x + 8, y + 17, 12f, 0xffffff, -1); val id = it.first; hit(x + 56, y + 12, 112f, 24f, { g.trainAction(id) })
         }
@@ -253,7 +255,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         val l = listOf("MOVE" to "Touch and drag anywhere on the left half — the stick appears under your thumb", "CAMERA" to "Drag on empty space on the right to turn the camera",
             "SLASH" to "Tap 3 times for a combo  ·  JUMP  ·  DASH to dodge  ·  STAR throws a shuriken", "BLOCK" to "Hold to guard. Tap it right before a hit lands = PARRY",
             "SKILL" to "Hold the stick ↑ Rising Dragon · ↓ Ground Sweep · ← Shadow Step · → Crescent Dash, then tap SKILL", "SHADOW" to "Shadow Strike once the blue meter is full  ·  SNEAK: hold to creep for stealth kills",
-            "STEALTH" to "Unaware enemies patrol (?). Sneak in the dark and strike from behind for an instant Shadow Kill", "MORE" to "Pause with the ‖ button. Settings: left-handed layout, vibration, performance mode")
+            "STEALTH" to "Unaware enemies patrol (?). Sneak in the dark and strike from behind for an instant Shadow Kill", "ENERGY" to "Every move costs energy (the gold bar) and blocking drains it. It refills when you stop. Pause: ‖ button")
         var y = 118f; for ((k, v) in l) { text(k, 40f, y, 17f, 0xffd77a, -1); text(v, 40f, y + 22, 14f, 0xdddddd, -1); y += 55f }
         uiBtn(CX, 570f, 200f, 38f, "BACK") { g.screen = null }
     }

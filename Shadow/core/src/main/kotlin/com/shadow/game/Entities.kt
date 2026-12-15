@@ -16,6 +16,7 @@ class Player : Ent() {
     var hitDone = false; var comboWin = 0f; var buf = 0f; var dashT = 0f; var dashCd = 0f; var block = false; var blockT = 0f
     var ammo = 5; var ammoT = 0f; var starCd = 0f; var meter = 0f; var specT = 0f; var dx = 0f; var dz = -1f; var slowT = 0f
     var skillT = 0f
+    var energy = 100f; var energyDelay = 0f; var lowFlash = 0f
     val spCd = HashMap<String, Float>()
     val perks = HashMap<String, Int>()
     var weapon = "katana"
