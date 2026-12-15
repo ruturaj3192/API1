@@ -1,0 +1,11 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+build/
+*/build/
+android/libs/
+captures/
+.externalNativeBuild/
+.kotlin/
+assets/sfx/
