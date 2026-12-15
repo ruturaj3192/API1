@@ -274,7 +274,7 @@ const KEYMAP = {
   KeyL: 'star', KeyX: 'star', KeyU: 'special', KeyC: 'special', KeyM: 'mute', KeyP: 'pause', Escape: 'pause',
 };
 const KEYMAP2 = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Comma: 'jump', Period: 'attack', Slash: 'dash', Semicolon: 'block', Quote: 'star', Backslash: 'special' };
-const TITLE_KEYS = { Enter: 'fight', Digit1: 'fight', Digit2: 'coop', Digit3: 'rush', Digit4: 'survival', Digit5: 'daily', KeyT: 'training', KeyF: 'profile', KeyO: 'settings', KeyH: 'help' };
+const TITLE_KEYS = { Enter: 'fight', Digit1: 'fight', Digit2: 'coop', Digit3: 'rush', Digit4: 'survival', Digit5: 'daily', KeyT: 'training', KeyF: 'profile', KeyO: 'settings', KeyH: 'help', KeyB: 'story' };
 function act(I, a, down) {
   if (a === 'skill') { if (down && !I.held[a]) { I.skillT = 0.35; I.press.attack = true; } I.held[a] = down; return; }   // touch SKILL = slash + the direction the stick is held
   if (a === 'mute') { if (down && !I.held[a]) toggleMute(); I.held[a] = down; return; }
@@ -802,7 +802,7 @@ function applySkin(p) {
 // ---------- flow ----------
 function titleAction(a) {
   if (a === 'fight') newGame('fight'); else if (a === 'coop') newGame('fight', true); else if (a === 'rush') newGame('rush'); else if (a === 'survival') newGame('survival');
-  else if (a === 'daily') newGame('daily'); else if (a === 'training') newGame('training'); else screen = a;
+  else if (a === 'daily') newGame('daily'); else if (a === 'training') newGame('training'); else { if (a === 'story') storyPage = 0; screen = a; }
 }
 function startIfNeeded() {
   initAudio();
@@ -1590,7 +1590,7 @@ function drawTitle() {
   const sel = settings.map || 'bamboo', mapName = sel === 'random' ? 'Random map' : MAPS[sel].name, twist = sel === 'random' ? 'A different map every run' : MAPS[sel].twist;
   uiBtn(240, 482, 46, 34, '◀', () => cycleMap(-1), { size: 18, bg: '#1c1830' }); uiBtn(660, 482, 46, 34, '▶', () => cycleMap(1), { size: 18, bg: '#1c1830' });
   text('MAP: ' + mapName, W / 2, 481, 19, '#fff'); text(twist + '   (← → to change)', W / 2, 501, 11, '#9a96c0');
-  uiBtn(W / 2, 534, 220, 30, 'HOW TO PLAY  [H]', () => titleAction('help'), { size: 14, bg: '#1c1830' }); uiBtn(ER - 74, ET + 26, 124, 30, '⛶ FULLSCREEN', () => { wantFS = true; }, { size: 12, bg: '#1c1830' });
+  uiBtn(W / 2 - 120, 534, 210, 30, 'HOW TO PLAY  [H]', () => titleAction('help'), { size: 14, bg: '#1c1830' }); uiBtn(W / 2 + 120, 534, 210, 30, 'BACKSTORY  [B]', () => { storyPage = 0; titleAction('story'); }, { size: 14, bg: '#1c1830', line: '#ffd77a' }); uiBtn(ER - 74, ET + 26, 124, 30, '⛶ FULLSCREEN', () => { wantFS = true; }, { size: 12, bg: '#1c1830' });
   text(best ? 'Best fight score: ' + best + '   ·   Best wave: ' + profile.bestWave : 'Pick a mode to begin', W / 2, 581, 13, '#9a96c0');
   if (usingPad) text('🎮 Gamepad connected — press A / X to start a fight', W / 2, 596, 11, '#8fe3a0');
 }
@@ -1609,6 +1609,35 @@ function drawTouchHelp() {
     ['SHADOW', 'Shadow Strike once the blue meter is full  ·  SNEAK: hold to creep for stealth kills'], ['MORE', 'Pause with the ‖ button. Settings has a left-handed layout, vibration and performance mode']];
   let y = 120; for (const [k, v] of L) { text(k, 40, y, 18, '#ffd77a', 'left'); text(v, 40, y + 24, 15, '#ddd', 'left'); y += 62; }
   uiBtn(W / 2, 566, 200, 40, 'BACK', closeScreen);
+}
+// ---------- backstory ----------
+const STORY = [
+  ['THE MOON CLAN', 'For three hundred years the Tsukikage clan guarded the Moon Lantern — a flame said to keep the shadow-realm sealed beneath the bamboo courtyard.\n\nThey fought only at night, and never for coin. Their masters taught one rule: a shadow that is seen is only a man.'],
+  ['THE NIGHT OF ASH', 'You were twelve when the Storm Shogun marched on the courtyard. Eight champions broke the gates.\n\nYour own master, the Shadow Master, opened them from the inside. The Moon Lantern was carried away in the dark, and the dojo burned until dawn.\n\nYou were the only one who ran.'],
+  ['THE MOUNTAIN PASS', 'Half-frozen, you crossed the Mountain Pass behind the snow-storm. The Ice Empress sealed the road behind you.\n\nAt the bottom, a stranger found you in the reeds: an old teacher named Hanae, who asked for no name and gave you hers instead — Sensei.'],
+  ['THE REED MARSH', 'For years Sensei trained you in the marsh. Move through the dark. Wait in the reeds. Strike from behind.\n\nShe taught you to parry before you cut — "the blade that waits wins" — and to throw a star only when the enemy cannot see your hand.'],
+  ['THE OATH', 'When Sensei died, she left you her scarf and one last lesson: a clan is not a place. It is a promise.\n\nYou tied the scarf, took the family blade, and swore to take back the Moon Lantern — defeat the eight champions, then the Shogun himself in Castle Keep.'],
+  ['THE EIGHT', 'Shadow Master — your traitor teacher.\nOni Warlord — he broke the dojo walls.\nWind Tengu — the Shogun\'s eyes in the sky.\nPhantom Kitsune — she stole the clan\'s secrets.\nIron Samurai — sworn never to retreat.\nIce Empress — she froze the pass.\nStorm Shogun — holds the Moon Lantern.\nCrimson Berserker — burned the courtyard.'],
+  ['YOUR PATH', 'Every wave is a step back toward the keep. Every rank is a promise kept — from Genin, to Jonin, to the day a Sensei of your own teaches the shadows to wait.\n\nThe lantern is still burning, Ren.\nGo and bring it home.'],
+];
+let storyPage = 0;
+function wrapLines(str, maxW, size) {
+  hctx.font = `bold ${size}px system-ui,sans-serif`; const out = [];
+  for (const para of str.split('\n')) {
+    if (!para) { out.push(''); continue; }
+    let line = ''; for (const w of para.split(' ')) { const t = line ? line + ' ' + w : w; if (hctx.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; } out.push(line);
+  }
+  return out;
+}
+function drawStory() {
+  const i = clamp(storyPage, 0, STORY.length - 1), [title, body] = STORY[i];
+  dimAll(0.93); text('REN TSUKIKAGE', W / 2, 46, 30, '#cfc8ff'); text('The Last Moon Shadow', W / 2, 70, 15, '#9a96c0');
+  text(title, W / 2, 130, 30, '#ffd77a'); hctx.fillStyle = 'rgba(255,215,122,.6)'; hctx.fillRect(W / 2 - 60, 142, 120, 2);
+  wrapLines(body, 660, 19).forEach((ln, k) => text(ln, W / 2 - 330, 182 + k * 26, 19, '#e6e6f0', 'left'));
+  STORY.forEach((_, k) => { hctx.fillStyle = k === i ? '#ffd77a' : '#444455'; hctx.beginPath(); hctx.arc(W / 2 - (STORY.length - 1) * 9 + k * 18, 520, k === i ? 5 : 3.5, 0, 7); hctx.fill(); });
+  if (i > 0) uiBtn(W / 2 - 230, 560, 150, 38, '◀ BACK', () => { storyPage--; }, { size: 16 });
+  if (i < STORY.length - 1) uiBtn(W / 2 + 230, 560, 150, 38, 'NEXT ▶', () => { storyPage++; }, { size: 16, bg: '#3a2f78' }); else uiBtn(W / 2 + 230, 560, 150, 38, 'BEGIN', closeScreen, { size: 16, bg: '#3a6a3a' });
+  uiBtn(W / 2, 560, 120, 34, 'SKIP', closeScreen, { size: 14, bg: '#1c1830' });
 }
 function drawHelp() {
   if (usingTouch) { drawTouchHelp(); return; }
@@ -1658,7 +1687,7 @@ function drawProfile() {
   text('ACHIEVEMENTS  ' + ACH.filter(a => profile.ach[a.id]).length + ' / ' + ACH.length, 40, 300, 14, '#ffd77a', 'left');
   ACH.forEach((a, i) => { const x = 40 + (i % 2) * 430, y = 328 + Math.floor(i / 2) * 34, on = !!profile.ach[a.id];
     text(on ? '★' : '☆', x, y, 16, on ? '#ffd24a' : '#555', 'left'); text(a.name, x + 24, y, 13, on ? '#fff' : '#888', 'left'); text(a.desc, x + 24, y + 14, 10, on ? '#aaa' : '#666', 'left'); });
-  uiBtn(W / 2, 572, 200, 34, 'BACK', closeScreen, { size: 17 });
+  uiBtn(W / 2 - 120, 572, 200, 34, 'BACK', closeScreen, { size: 17 }); uiBtn(W / 2 + 120, 572, 200, 34, 'BACKSTORY', () => { storyPage = 0; screen = 'story'; }, { size: 17, line: '#ffd77a' });
 }
 function drawPerks() {
   dimAll(0.85); text(mode === 'survival' ? 'POWER UP' : 'WAVE ' + wave + ' CLEARED', W / 2, 90, 44, '#cfc8ff'); text('Choose a perk  (press 1 / 2 / 3 or click)', W / 2, 125, 18, '#9a96c0');
@@ -1686,7 +1715,7 @@ function drawHUD() {
   if (darken > 0) { hctx.fillStyle = `rgba(0,0,0,${Math.min(.5, darken * .5)})`; hctx.fillRect(-offX / scale, -offY / scale, hud.width / scale, hud.height / scale); }
   if (flashFx > 0) { hctx.fillStyle = `rgba(255,255,255,${flashFx * .45})`; hctx.fillRect(-offX / scale, -offY / scale, hud.width / scale, hud.height / scale); }
   if (state === 'title') {
-    if (screen === 'help') drawHelp(); else if (screen === 'settings') drawSettings(); else if (screen === 'profile') drawProfile(); else drawTitle();
+    if (screen === 'story') drawStory(); else if (screen === 'help') drawHelp(); else if (screen === 'settings') drawSettings(); else if (screen === 'profile') drawProfile(); else drawTitle();
     drawToasts(); return;
   }
   const p = players[0];
@@ -1752,11 +1781,12 @@ function drawHUD() {
   if (screen === 'perk') drawPerks();
   else if (screen === 'settings') drawSettings();
   else if (screen === 'help') drawHelp();
+  else if (screen === 'story') drawStory();
   else if (screen === 'profile') drawProfile();
   else if (paused) {
     dimAll(0.72); text('PAUSED', W / 2, 150, 64, '#cfc8ff');
-    uiBtn(W / 2, 215, 280, 50, 'RESUME', togglePause); uiBtn(W / 2, 275, 280, 50, 'RESTART', () => { const m = mode, c = coop; paused = false; if (ac) ac.resume(); newGame(m, c); });
-    uiBtn(W / 2, 335, 280, 50, 'SETTINGS', () => { screen = 'settings'; }); uiBtn(W / 2, 395, 280, 50, muted ? 'SOUND: OFF' : 'SOUND: ON', toggleMute); uiBtn(W / 2, 455, 280, 50, 'MAIN MENU', goTitle);
+    uiBtn(W / 2, 195, 280, 46, 'RESUME', togglePause); uiBtn(W / 2, 250, 280, 46, 'RESTART', () => { const m = mode, c = coop; paused = false; if (ac) ac.resume(); newGame(m, c); });
+    uiBtn(W / 2, 305, 280, 46, 'SETTINGS', () => { screen = 'settings'; }); uiBtn(W / 2, 360, 280, 46, muted ? 'SOUND: OFF' : 'SOUND: ON', toggleMute); uiBtn(W / 2, 415, 280, 46, 'BACKSTORY', () => { storyPage = 0; screen = 'story'; }, { line: '#ffd77a' }); uiBtn(W / 2, 470, 280, 46, 'MAIN MENU', goTitle);
     text('P / Esc to resume  ·  M to mute', W / 2, 520, 15, '#888');
   } else if (state === 'over') {
     dimAll(0.62); text(training ? 'DEFEATED' : coop && players.length > 1 ? 'BOTH FALLEN' : 'DEFEATED', W / 2, 150, 60, '#ff6a6a');
