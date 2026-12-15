@@ -34,3 +34,17 @@ val RANK_LORE = mapOf(
     4 to "\"The courtyard remembers your name.\"", 5 to "\"Now you teach the shadows to wait.\"", 6 to "\"No banner. No name. Only the mission.\"",
     7 to "\"The Shogun's champions fear your step.\"", 8 to "\"The clan's flame burns in you again.\"", 9 to "\"The Moon Lantern bows to no other.\"",
 )
+
+class TutStep(val id: String, val title: String, val text: String, val hint: String, val need: Int = 1)
+val TUT_STEPS = listOf(
+    TutStep("move", "MOVE", "Drag anywhere on the LEFT side of the screen to move.", "Keyboard: W A S D"),
+    TutStep("camera", "CAMERA", "Drag on the empty RIGHT side to turn the camera.", "Keyboard: Q / E"),
+    TutStep("slash", "SLASH", "Tap SLASH to strike the dummy. Land 3 hits.", "Keyboard: J", 3),
+    TutStep("combo", "COMBO", "Tap SLASH three times in a row — the 3rd blow launches them.", "Keep tapping without pausing"),
+    TutStep("dash", "DASH", "Tap DASH to dodge. You cannot be hurt while dashing.", "Keyboard: K"),
+    TutStep("star", "SHURIKEN", "Tap STAR to throw a shuriken. They run out, then slowly refill.", "Keyboard: L"),
+    TutStep("parry", "PARRY", "The ninja will strike. Tap BLOCK just as the red ! appears to PARRY and stun it.", "Hold BLOCK to guard. Keyboard: B"),
+    TutStep("skill", "SKILL", "Hold the stick UP and tap SKILL for Rising Dragon. Down = Sweep, Left = Step, Right = Dash.", "Keyboard: I with W / A / S / D"),
+    TutStep("stealth", "STEALTH", "Hold SNEAK, creep up behind the ? ninja and strike from behind.", "A hit from behind is an instant Shadow Kill. Keyboard: H"),
+    TutStep("shadow", "SHADOW STRIKE", "Your Shadow meter is full. Tap SHADOW to teleport-slash every enemy.", "Keyboard: U"),
+)

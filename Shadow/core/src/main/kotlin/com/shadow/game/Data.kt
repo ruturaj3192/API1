@@ -59,7 +59,7 @@ val ACHS = listOf(
     Ach("first", "First Blood", "Defeat an enemy"), Ach("wave5", "Wave Rider", "Reach wave 5"), Ach("wave10", "Veteran", "Reach wave 10"), Ach("wave20", "Legend", "Reach wave 20"),
     Ach("combo15", "Combo Artist", "Land a 15-hit combo"), Ach("parry10", "Iron Wrists", "Perfect-parry 10 times"), Ach("stealth5", "Shadow Killer", "5 stealth kills"),
     Ach("bamboo", "Bamboo Cutter", "Fell bamboo onto enemies"), Ach("boom", "Fire in the Hole", "Blow up 3 enemies with one barrel"), Ach("flawless", "Flawless", "Beat a boss without being hit"),
-    Ach("rush", "Rush Hour", "Defeat 5 bosses in Boss Rush"), Ach("daily", "Daily Grind", "Finish a Daily Challenge"), Ach("maps", "Globetrotter", "Reach wave 5 on every map"),
+    Ach("rush", "Rush Hour", "Defeat 5 bosses in Boss Rush"), Ach("daily", "Daily Grind", "Finish a Daily Challenge"), Ach("maps", "Globetrotter", "Reach wave 5 on every map"), Ach("tutorial", "Graduate", "Finish the tutorial"),
 )
 
 class ScoreRow(val s: Int, val w: String, val d: String)
@@ -74,19 +74,19 @@ fun rankIndex(xp: Int): Int { var r = 0; for ((i, k) in RANKS.withIndex()) if (x
 
 /** Lifetime progress. Saved in the app's private preferences. */
 class Profile {
-    var storySeen = false; var xp = 0; var bestWave = 0; var kills = 0; var parries = 0; var maxCombo = 0; var stealthKills = 0; var runs = 0; var skin = "shadow"
+    var tutorialDone = false; var tutorialOffered = false; var storySeen = false; var xp = 0; var bestWave = 0; var kills = 0; var parries = 0; var maxCombo = 0; var stealthKills = 0; var runs = 0; var skin = "shadow"
     val bossKills = HashMap<String, Int>(); val ach = HashSet<String>(); val mapWave5 = HashSet<String>()
     val board = HashMap<String, ArrayList<ScoreRow>>()
 
     fun load(p: Preferences) {
-        storySeen = p.getBoolean("storySeen", false); xp = p.getInteger("xp"); bestWave = p.getInteger("bestWave"); kills = p.getInteger("kills"); parries = p.getInteger("parries"); maxCombo = p.getInteger("maxCombo")
+        tutorialDone = p.getBoolean("tutorialDone", false); tutorialOffered = p.getBoolean("tutorialOffered", false); storySeen = p.getBoolean("storySeen", false); xp = p.getInteger("xp"); bestWave = p.getInteger("bestWave"); kills = p.getInteger("kills"); parries = p.getInteger("parries"); maxCombo = p.getInteger("maxCombo")
         stealthKills = p.getInteger("stealthKills"); runs = p.getInteger("runs"); skin = p.getString("skin", "shadow")
         p.getString("bossKills", "").split(",").filter { it.contains(":") }.forEach { val (k, v) = it.split(":"); bossKills[k] = v.toInt() }
         ach.addAll(p.getString("ach", "").split(",").filter { it.isNotEmpty() }); mapWave5.addAll(p.getString("mapWave5", "").split(",").filter { it.isNotEmpty() })
         for (m in listOf("fight", "rush", "survival", "daily")) board[m] = ArrayList(p.getString("board_$m", "").split(";").filter { it.contains("|") }.map { val a = it.split("|"); ScoreRow(a[0].toInt(), a[1], a[2]) })
     }
     fun save(p: Preferences) {
-        p.putBoolean("storySeen", storySeen); p.putInteger("xp", xp); p.putInteger("bestWave", bestWave); p.putInteger("kills", kills); p.putInteger("parries", parries); p.putInteger("maxCombo", maxCombo)
+        p.putBoolean("tutorialDone", tutorialDone); p.putBoolean("tutorialOffered", tutorialOffered); p.putBoolean("storySeen", storySeen); p.putInteger("xp", xp); p.putInteger("bestWave", bestWave); p.putInteger("kills", kills); p.putInteger("parries", parries); p.putInteger("maxCombo", maxCombo)
         p.putInteger("stealthKills", stealthKills); p.putInteger("runs", runs); p.putString("skin", skin)
         p.putString("bossKills", bossKills.entries.joinToString(",") { "${it.key}:${it.value}" }); p.putString("ach", ach.joinToString(",")); p.putString("mapWave5", mapWave5.joinToString(","))
         for ((m, rows) in board) p.putString("board_$m", rows.joinToString(";") { "${it.s}|${it.w}|${it.d}" })

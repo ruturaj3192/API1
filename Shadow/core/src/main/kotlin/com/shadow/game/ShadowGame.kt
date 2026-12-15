@@ -63,12 +63,12 @@ class ShadowGame : ApplicationAdapter() {
     }
 
     // desktop testing: WASD + J K L ...
-    private val keys = HashSet<Int>()
+    private val keys = HashSet<Int>(); private var keysWereDown = false
     private fun keyboardStick() {
         if (hud.joyId >= 0) return
         var x = 0f; var y = 0f
         if (keys.contains(Input.Keys.A)) x -= 1f; if (keys.contains(Input.Keys.D)) x += 1f; if (keys.contains(Input.Keys.W)) y += 1f; if (keys.contains(Input.Keys.S)) y -= 1f
-        ctl.stickX = x; ctl.stickY = y
+        if (x != 0f || y != 0f || keysWereDown) { ctl.stickX = x; ctl.stickY = y }; keysWereDown = x != 0f || y != 0f
         if (keys.contains(Input.Keys.Q)) game.camYaw += 0.04f; if (keys.contains(Input.Keys.E)) game.camYaw -= 0.04f
     }
 

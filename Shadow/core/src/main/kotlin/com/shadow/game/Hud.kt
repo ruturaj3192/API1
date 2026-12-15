@@ -145,7 +145,8 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         if (anyUnaware && p.alive) { val lit = g.inLight(p.x, p.z); val msg = if (g.zoneAt(p.x, p.z) == "reeds") "HIDDEN IN THE REEDS" else if (p.sneak) "SNEAKING" else if (lit) "EXPOSED — in the light" else "IN SHADOW"; text(msg, 246f, 76f, 11f, if (p.sneak || !lit) 0x8fe38f else 0xffb84d, 1) }
         sb.projectionMatrix = cam.combined; sb.setProjectionMatrix(sb.projectionMatrix)
         // top centre / right
-        if (g.training) text("TRAINING GROUND · LEVEL ${g.trainLevel}", CX, 30 + ET, 18f * hudK, 0x8fe3a0)
+        if (g.mode == "tutorial") text("TUTORIAL  ${minOf(g.tutStep + 1, TUT_STEPS.size)} / ${TUT_STEPS.size}", CX, 30 + ET, 18f * hudK, 0xffd77a)
+        else if (g.training) text("TRAINING GROUND · LEVEL ${g.trainLevel}", CX, 30 + ET, 18f * hudK, 0x8fe3a0)
         else {
             text(if (g.mode == "rush") "BOSS ${g.wave}" else if (g.mode == "survival") "DANGER ${g.wave}" else "WAVE ${g.wave}", CX, 30 + ET, 18f * hudK, 0x9a96c0); text("SCORE ${g.score}", ER - 12, 30 + ET, 22f * hudK, 0xffffff, 1)
             val tm = if (g.mode == "survival") g.surviveT else g.time
@@ -156,11 +157,27 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         if (boss != null) { bar(CX - 200, 58 + ET, 400f, 12f, boss.hp / boss.maxHp, if (boss.phase2) 0xff5a3a else 0xffcf3a); text(boss.name, CX, 88 + ET, 12f, if (boss.phase2) 0xff5a3a else 0xffcf3a) }
         if (g.banner > 0f && g.bannerSub.isNotEmpty()) text(g.bannerSub, CX, 248f, 18f, 0xb9adff, 0, min(1f, g.banner))
         if (g.banner > 0f) { val t = g.bannerText; text(t, CX, 210f, if (t.length > 40) 24f else if (t.length > 26) 32f else if (t.length > 12) 44f else 70f, 0xcfc8ff, 0, min(1f, g.banner)) }
-        if (g.training) drawTrainPanel()
+        if (g.mode == "training") drawTrainPanel()
+        if (g.mode == "tutorial") drawTutorial()
         // pause button
         run { val r = 22 * hudK; val x = ER - 8 - r; val y = ET + (if (g.training) 34 else 70) * hudK + r; disc(x, y, r, 0x1c1830, 0.55f); ring(x, y, r, 0x7d6bff); val u = r / 22
             rect(x - 7 * u, y - 8 * u, 5 * u, 16 * u, 0xffffff); rect(x + 2 * u, y - 8 * u, 5 * u, 16 * u, 0xffffff); if (!g.paused && g.screen == null && g.state == "play") hit(x, y, r * 2 + 8, r * 2 + 8, { g.togglePause() }) }
         if (g.state == "play" && !g.paused && g.screen == null) drawTouchControls()
+    }
+
+    private fun drawTutorial() {
+        if (g.tutComplete) {
+            rect(CX - 300, 120f, 600f, 300f, 0x0c0a1c, 0.82f); frame(CX - 300, 120f, 600f, 300f, 0x8fe3a0, 2f)
+            text("TUTORIAL COMPLETE", CX, 190f, 40f, 0x8fe3a0); text("Sensei: \"You are ready, Ren. Now bring the lantern home.\"", CX, 232f, 17f, 0xcfc8ff)
+            uiBtn(CX, 290f, 300f, 46f, "START FIGHT", 0x3a2f78, 0x9b8cff) { g.startRun("fight") }
+            uiBtn(CX - 150, 360f, 270f, 42f, "TRAINING GROUND", 0x1f4a35, 0x6ad17a, 17f) { g.startRun("training") }; uiBtn(CX + 150, 360f, 270f, 42f, "MAIN MENU", 0x2a2a40, 0x9a96c0, 17f) { g.goTitle() }
+            return
+        }
+        val s = TUT_STEPS[g.tutStep]; val y0 = 58f + ET
+        rect(CX - 310, y0, 620f, 100f, 0x0c0a1c, 0.7f); frame(CX - 310, y0, 620f, 100f, 0xffd77a, 2f, 0.8f)
+        text(s.title, CX, y0 + 24, 18f, 0xffd77a); paragraph(s.text, CX - 290, y0 + 32, 17f, 0xffffff, 580f); text(s.hint, CX, y0 + 92, 12f, 0x9a96c0)
+        for (k in TUT_STEPS.indices) disc(CX - (TUT_STEPS.size - 1) * 7 + k * 14, y0 + 112, if (k == g.tutStep) 4f else 3f, if (k < g.tutStep) 0x8fe38f else if (k == g.tutStep) 0xffd77a else 0x444455)
+        uiBtn(CX + 250, y0 + 126, 120f, 26f, "SKIP STEP", 0x1c1830, 0x7d6bff, 12f) { g.tutSkip() }; uiBtn(CX - 250, y0 + 126, 120f, 26f, "EXIT", 0x1c1830, 0xff8a8a, 12f) { g.goTitle() }
     }
 
     private fun drawTrainPanel() {
@@ -199,7 +216,8 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         val sel = g.settings.map; val mapName = if (sel == "random") "Random map" else MAPS[sel]?.name ?: "Bamboo Courtyard"; val twist = if (sel == "random") "A different map every run" else MAPS[sel]?.twist ?: ""
         uiBtn(CX - 210, 482f, 46f, 34f, "◄", 0x1c1830, size = 18f) { g.cycleMap(-1) }; uiBtn(CX + 210, 482f, 46f, 34f, "►", 0x1c1830, size = 18f) { g.cycleMap(1) }
         text("MAP: $mapName", CX, 481f, 19f); text(twist, CX, 501f, 11f, 0x9a96c0)
-        uiBtn(CX - 120, 534f, 210f, 30f, "HOW TO PLAY", 0x1c1830, size = 14f) { g.screen = "help" }; uiBtn(CX + 120, 534f, 210f, 30f, "BACKSTORY", 0x1c1830, 0xffd77a, size = 14f) { titleAction("story") }
+        val tn = !g.profile.tutorialDone; uiBtn(CX - 230, 534f, 210f, 30f, if (tn) "► TUTORIAL (start here)" else "TUTORIAL", if (tn) 0x3a3a1f else 0x1c1830, 0xffd77a, size = 14f) { g.startRun("tutorial") }
+        uiBtn(CX, 534f, 210f, 30f, "BACKSTORY", 0x1c1830, 0xb9adff, size = 14f) { titleAction("story") }; uiBtn(CX + 230, 534f, 210f, 30f, "HOW TO PLAY", 0x1c1830, size = 14f) { g.screen = "help" }
         val dm = DAILY_MODS[dailyNum() % DAILY_MODS.size]; text("Today's daily: ${dm.name} — ${dm.desc} · map: ${MAPS[MAP_ORDER[dailyNum() % MAP_ORDER.size]]!!.name}", CX, 563f, 12f, 0xd0b0ff)
         val best = g.profile.board["fight"]?.firstOrNull()?.s ?: 0; text(if (best > 0) "Best fight score: $best   ·   Best wave: ${g.profile.bestWave}" else "Pick a mode to begin", CX, 581f, 13f, 0x9a96c0)
     }
@@ -228,7 +246,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         if (i < STORY.size - 1) uiBtn(CX + 230, 560f, 150f, 38f, "NEXT ►", 0x3a2f78, 0x9b8cff, 16f) { g.storyPage++ } else uiBtn(CX + 230, 560f, 150f, 38f, "BEGIN", 0x3a6a3a, 0x8fe38f, 16f) { closeStory() }
         uiBtn(CX, 560f, 120f, 34f, "SKIP", 0x1c1830, size = 14f) { closeStory() }
     }
-    private fun closeStory() { g.screen = null; g.profile.storySeen = true; g.save() }
+    private fun closeStory() { g.screen = null; g.profile.storySeen = true; val first = !g.profile.tutorialDone && !g.profile.tutorialOffered; g.profile.tutorialOffered = true; g.save(); if (first) g.startRun("tutorial") }
     private fun drawHelp() {
         dimAll(0.9f); text("TOUCH CONTROLS", CX, 60f, 36f, 0xcfc8ff)
         val l = listOf("MOVE" to "Touch and drag anywhere on the left half — the stick appears under your thumb", "CAMERA" to "Drag on empty space on the right to turn the camera",

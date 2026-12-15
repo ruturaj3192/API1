@@ -38,6 +38,8 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     var curMap = "bamboo"
     var camYaw = 0f; var shake = 0f; var hitStop = 0f; var banner = 0f; var bannerText = ""; var darken = 0f; var flash = 0f; var slowT = 0f; var tScale = 1f
     var wave = 0; var score = 0; var combo = 0; var comboT = 0f; var kills = 0; var time = 0f; var overT = 0f; var curTier = 0
+    var tutStep = 0; var tutComplete = false; private var tutDelay = 0f; private var tutMove = 0f; private var tutCam = 0f; private var tutLastCam = 0f; private var tutLx = 0f; private var tutLz = 0f; private val tutBase = IntArray(8)
+    var evHits = 0; var evStage3 = 0; var evDash = 0; var evStar = 0; var evParry = 0; var evSpecial = 0; var evStealth = 0; var evShadow = 0
     var runXp = 0; var bannerSub = ""; var storyPage = 0
     var bossHit = false; var bossesDown = 0; var surviveT = 0f; var nextBossT = 90f; var bossIdx = 0; var perkT = 50f; var lastRank = -1
     val spawnQ = ArrayList<String>(); var spawnT = 0f
@@ -65,8 +67,8 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     fun pk(id: String) = p.perk(id)
     fun toast(t: String) { toasts.add(Toast(t)) }
     /** Awards rank XP (not in the training ground) and announces a promotion. */
-    fun addXp(n: Int) {
-        if (training || n <= 0) return
+    fun addXp(n: Int, force: Boolean = false) {
+        if ((training && !force) || n <= 0) return
         val before = rankIndex(profile.xp); profile.xp += n; runXp += n; val after = rankIndex(profile.xp)
         if (after > before) { val r = RANKS[after]; toast("RANK UP — ${r.name}!"); RANK_LORE[after]?.let { toast(it) }; sfx.play("wave"); sfx.play("parry"); floater(p.x, 3.4f, p.z, "RANK UP: ${r.name}", r.color, 22f); save() }
     }
@@ -117,7 +119,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
 
     // ----- flow -----
     fun startRun(m: String) {
-        mode = m; training = m == "training"; screen = null
+        mode = m; training = m == "training" || m == "tutorial"; screen = null
         val mid = if (m == "daily") MAP_ORDER[dailyNum() % MAP_ORDER.size] else pickMap(); setMap(mid)
         clearWorld(); resetPlayer(); stats.hits = 0; stats.total = 0; stats.last = 0; stats.maxCombo = 0; stats.log.clear()
         if (training) { trainLevel = 1; god = true; inf = true }
@@ -129,7 +131,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             if (dailyMod!!.id == "time") tScale = 1.4f; if (dailyMod!!.id == "noblock") modNoBlock = true; if (dailyMod!!.id == "glass") { p.maxHp = 50f; p.hp = 50f }
         }
         when {
-            training -> { wave = 1; banner = 3f; bannerText = "TRAINING GROUND" }
+            training -> { wave = 1; banner = 3f; bannerText = if (m == "tutorial") "TUTORIAL" else "TRAINING GROUND"; bannerSub = if (m == "tutorial") "Sensei will guide you" else ""; if (m == "tutorial") tutInit() }
             m == "survival" -> { wave = 1; banner = 3f; bannerText = "SURVIVAL"; spawnT = 1f }
             else -> { nextWave(); if (m == "daily") { banner = 3.4f; bannerText = dailyMod!!.name + " — " + dailyMod!!.desc } }
         }
@@ -299,7 +301,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         spark(e.x, e.y + 1.4f * e.T.scale, e.z, 0xffe9a0); groundSpark(e.x, e.z, 0xffc070)
         if (training) { stats.hits++; stats.total += (dmg * 10).toInt(); stats.last = (dmg * 10).toInt(); stats.maxCombo = max(stats.maxCombo, combo); stats.log.add(time to (dmg * 10).toInt())
             floater(e.x + rnd(-0.3f, 0.3f), e.y + 2.9f * e.T.scale, e.z, "-" + (dmg * 10).toInt(), if (dmg >= 2f) 0xffb84d else 0xffffff, if (dmg >= 2f) 22f else 16f) }
-        if (stealthKill) { floater(e.x, e.y + 3.4f, e.z, "SHADOW KILL! +150", 0xb9adff, 22f); score += 150; profile.stealthKills++; addXp(15); if (profile.stealthKills >= 5) unlock("stealth5"); sfx.play("stealth") }
+        if (stealthKill) { floater(e.x, e.y + 3.4f, e.z, "SHADOW KILL! +150", 0xb9adff, 22f); score += 150; profile.stealthKills++; evStealth++; addXp(15); if (profile.stealthKills >= 5) unlock("stealth5"); sfx.play("stealth") }
         if (e.hp <= 0f) killEnemy(e, dx, dz)
     }
     private fun killEnemy(e: Enemy, dx: Float, dz: Float) {
@@ -327,7 +329,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             if (d < w.reach + e.r && (d < 0.9f || (dx * fx + dz * fz) / d > w.cone) && abs(e.y - p.y) < 2f) { damageEnemy(e, dmg, dx / d, dz / d, kb, launch); hit = true }
         }
         damageProps(p.x, p.z, w.reach, fx, fz, w.cone)
-        if (hit) { sfx.play(if (st == 3) "heavy" else "hit"); hitStop = if (st == 3) 0.1f else 0.05f; shake = max(shake, if (st == 3) 9f else 4f) }
+        if (hit) { evHits++; if (st == 3) evStage3++; sfx.play(if (st == 3) "heavy" else "hit"); hitStop = if (st == 3) 0.1f else 0.05f; shake = max(shake, if (st == 3) 9f else 4f) }
     }
 
     /** Returns true if the player actually took damage. [hazard] attacks (slams, lightning) have no facing so they can't be parried. */
@@ -338,7 +340,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (p.block && front) {
             if (p.blockT < 0.2f + 0.08f * gl) {
                 sfx.play("parry"); buzz(30); spark(p.x + dx, 1.4f, p.z + dz, 0x77ddff); hitStop = 0.1f; addMeter(20f); floater(p.x, 2.6f, p.z, "PARRY!", 0x77ddff, 20f)
-                profile.parries++; addXp(5); if (profile.parries >= 10) unlock("parry10")
+                profile.parries++; evParry++; addXp(5); if (profile.parries >= 10) unlock("parry10")
                 if (attacker != null) { attacker.st = "hurt"; attacker.t = 0.9f; attacker.hurtT = 0.9f; attacker.vx = dx * 4f; attacker.vz = dz * 4f; attacker.ab = null }
                 return false
             }
@@ -374,7 +376,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         time += dt
         if (state == "over") overT += dt
         if (state == "play") { updatePlayer(dt) } else { p.t += dt; p.vx *= 0.9f; p.vz *= 0.9f; p.x += p.vx * dt; p.z += p.vz * dt; p.vy -= 28 * dt; p.y = max(0f, p.y + p.vy * dt); p.fade = min(0.5f, p.t * 0.2f) }
-        runPending(dt); updateSpawning(dt); updateEnemies(dt); updatePickups(dt)
+        runPending(dt); if (mode == "tutorial") updateTutorial(dt); updateSpawning(dt); updateEnemies(dt); updatePickups(dt)
         enemies.removeAll { it.dead && it.fade > 1f }
         // projectiles
         val pit = projs.iterator()
@@ -436,7 +438,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             if (ctl.press.contains("dash") && pl.dashCd <= 0f && pl.dashT <= 0f) {
                 val dl = pk("dashm"); pl.dashT = 0.2f; pl.dashCd = 0.7f * 0.7f.pow(dl); pl.inv = max(pl.inv, 0.28f + 0.06f * dl); pl.atkT = 0f; pl.sp = null; pl.st = "dash"
                 if (iv[2] > 0.1f) { pl.dx = iv[0] / iv[2]; pl.dz = iv[1] / iv[2] } else { pl.dx = sin(pl.face); pl.dz = cos(pl.face) }
-                pl.face = atan2(pl.dx, pl.dz); sfx.play("dash"); burst(pl.x, 0.6f, pl.z, 0x6a5acd, 8, 3f)
+                pl.face = atan2(pl.dx, pl.dz); evDash++; sfx.play("dash"); burst(pl.x, 0.6f, pl.z, 0x6a5acd, 8, 3f)
             }
             if (pl.dashT > 0f) { pl.dashT -= dt; pl.vx = pl.dx * 17f; pl.vz = pl.dz * 17f; if (pl.dashT <= 0f) pl.st = "idle" }
             else if (pl.sp != null) updateSpecial(dt)
@@ -468,7 +470,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
                         trails.add(Trail(pl.x, pl.y + 1.1f, pl.z, pl.face, pl.stage, 0xcfc8ff))
                     }
                     if (ctl.press.contains("star") && pl.ammo > 0 && pl.starCd <= 0f) {
-                        pl.ammo--; pl.starCd = 0.3f; sfx.play("star")
+                        pl.ammo--; evStar++; pl.starCd = 0.3f; sfx.play("star")
                         val t = nearestEnemy(30f); var yaw = pl.face
                         if (t != null) { val a = atan2(t.x - pl.x, t.z - pl.z); if (abs(angDiff(a, pl.face)) < 1f) yaw = a }
                         pl.face = yaw; projs.add(Proj(true, pl.x + sin(yaw) * 0.6f, pl.y + 1.3f, pl.z + cos(yaw) * 0.6f, sin(yaw) * 24f, cos(yaw) * 24f, 1.5f, 1f, 0xcfd8ff).also { it.bounces = pk("ricochet") })
@@ -502,7 +504,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
                 p.face = atan2(tgt.x - p.x, tgt.z - p.z); p.inv = max(p.inv, 0.45f); p.vx = 0f; p.vz = 0f; burst(p.x, 1.2f, p.z, 0x9b8cff, 16, 5f); sfx.play("dash") }
             else -> { p.inv = max(p.inv, 0.32f); sfx.play("dash"); trails.add(Trail(p.x, p.y + 1.1f, p.z, p.face, 1, 0x77ddff)) }
         }
-        return true
+        evSpecial++; return true
     }
     private fun updateSpecial(dt: Float) {
         val s = p.sp!!; val k = s.t / s.dur; s.t += dt
@@ -529,7 +531,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (s.t >= s.dur) { if (s.type == "cres") { p.vx *= 0.25f; p.vz *= 0.25f }; p.sp = null; p.st = "idle"; p.comboWin = 0.3f }
     }
     private fun specialMove() {
-        p.meter = 0f; p.specT = 0.7f; p.inv = 1f; sfx.play("special"); darken = 1f; flash = 1f; shake = 18f; hitStop = 0.12f
+        p.meter = 0f; evShadow++; p.specT = 0.7f; p.inv = 1f; sfx.play("special"); darken = 1f; flash = 1f; shake = 18f; hitStop = 0.12f
         val targets = enemies.filter { !it.dead }.sortedBy { hyp(it.x - p.x, it.z - p.z) }
         for ((i, e) in targets.withIndex()) pending.add(Pending(0.12f + i * 0.11f) {
             if (state != "play" || e.dead) return@Pending
@@ -695,6 +697,49 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             if (d > 0.001f && d < min) { val k = (min - d) / 2 / d; a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k }
         }
         for (e in all) { clampArena(e, if (e is Enemy) ARENA + 2.5f else ARENA); if (!(e is Enemy && e.T.flying && e.y > 1.5f)) resolveCollide(e) }
+    }
+
+    // ----- tutorial -----
+    private val evNow get() = intArrayOf(evHits, evStage3, evDash, evStar, evParry, evSpecial, evStealth, evShadow)
+    private fun tutInit() { tutStep = 0; tutComplete = false; tutMove = 0f; tutCam = 0f; tutLastCam = camYaw; tutLx = p.x; tutLz = p.z; tutDelay = 0f; god = true; inf = true; tutSetup() }
+    private fun tutSetup() {
+        enemies.clear(); projs.clear(); hazards.clear(); val e = evNow; for (i in e.indices) tutBase[i] = e[i]; tutMove = 0f; tutCam = 0f; tutLastCam = camYaw
+        when (TUT_STEPS.getOrNull(tutStep)?.id) {
+            "shadow" -> { p.meter = 100f; trainSpawn("dummy"); trainSpawn("dummy") }
+            "stealth" -> tutSpawnUnaware()
+            "parry" -> trainSpawn("grunt")
+            "slash", "combo", "star", "skill" -> trainSpawn("dummy")
+        }
+    }
+    private fun tutSpawnUnaware() {
+        val a = rnd(-0.5f, 0.5f); val q = spawnEnemy("grunt", sin(a) * 6f, -2f + cos(a) * 3f, true)
+        q.unaware = true; q.hasPt = true; q.ptx = q.x; q.ptz = q.z; q.wait = 99f; q.face = atan2(q.x - p.x, q.z - p.z)     // facing away: approach from behind
+    }
+    fun tutSkip() { if (mode == "tutorial" && !tutComplete) tutAdvance() }
+    private fun tutAdvance() {
+        tutStep++; if (tutStep >= TUT_STEPS.size) {
+            tutComplete = true; enemies.clear(); sfx.play("wave")
+            if (!profile.tutorialDone) { profile.tutorialDone = true; addXp(150, true); unlock("tutorial"); save() }
+        } else tutSetup()
+    }
+    private fun updateTutorial(dt: Float) {
+        if (tutComplete || state != "play") return
+        p.hp = p.maxHp
+        tutMove += hyp(p.x - tutLx, p.z - tutLz); tutLx = p.x; tutLz = p.z; tutCam += abs(angDiff(camYaw, tutLastCam)); tutLastCam = camYaw
+        if (tutDelay > 0f) { tutDelay -= dt; if (tutDelay <= 0f) tutAdvance(); return }
+        val s = TUT_STEPS[tutStep]; val e = evNow
+        val done = when (s.id) {
+            "move" -> tutMove >= 6f; "camera" -> tutCam >= 0.9f
+            "slash" -> e[0] - tutBase[0] >= s.need; "combo" -> e[1] - tutBase[1] >= 1; "dash" -> e[2] - tutBase[2] >= 1; "star" -> e[3] - tutBase[3] >= 1
+            "parry" -> e[4] - tutBase[4] >= 1; "skill" -> e[5] - tutBase[5] >= 1; "stealth" -> e[6] - tutBase[6] >= 1; else -> e[7] - tutBase[7] >= 1
+        }
+        if (done) { sfx.play("parry"); floater(p.x, 3.2f, p.z, "✓ " + s.title, 0x8fe38f, 24f); tutDelay = 1.3f; return }
+        // keep something to practise on
+        when (s.id) {
+            "slash", "combo", "star", "skill" -> if (enemies.none { !it.dead }) trainSpawn("dummy")
+            "parry" -> if (enemies.none { !it.dead }) trainSpawn("grunt")
+            "stealth" -> if (enemies.none { !it.dead }) tutSpawnUnaware()
+        }
     }
 
     // ----- training ground -----
