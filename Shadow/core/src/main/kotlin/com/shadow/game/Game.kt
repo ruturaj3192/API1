@@ -38,6 +38,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     var curMap = "bamboo"
     var camYaw = 0f; var shake = 0f; var hitStop = 0f; var banner = 0f; var bannerText = ""; var darken = 0f; var flash = 0f; var slowT = 0f; var tScale = 1f
     var wave = 0; var score = 0; var combo = 0; var comboT = 0f; var kills = 0; var time = 0f; var overT = 0f; var curTier = 0
+    var runXp = 0
     var bossHit = false; var bossesDown = 0; var surviveT = 0f; var nextBossT = 90f; var bossIdx = 0; var perkT = 50f; var lastRank = -1
     val spawnQ = ArrayList<String>(); var spawnT = 0f
     var perkChoices: List<Perk> = emptyList(); private var perkThen: (() -> Unit)? = null
@@ -63,7 +64,13 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     fun spark(x: Float, y: Float, z: Float, c: Int = 0xffffff) = burst(x, y, z, c, 10, 9f)
     fun pk(id: String) = p.perk(id)
     fun toast(t: String) { toasts.add(Toast(t)) }
-    fun unlock(id: String) { if (profile.ach.add(id)) { save(); toast("ACHIEVEMENT — " + ACHS.first { it.id == id }.name); sfx.play("parry") } }
+    /** Awards rank XP (not in the training ground) and announces a promotion. */
+    fun addXp(n: Int) {
+        if (training || n <= 0) return
+        val before = rankIndex(profile.xp); profile.xp += n; runXp += n; val after = rankIndex(profile.xp)
+        if (after > before) { val r = RANKS[after]; toast("RANK UP — ${r.name}!"); sfx.play("wave"); sfx.play("parry"); floater(p.x, 3.4f, p.z, "RANK UP: ${r.name}", r.color, 22f); save() }
+    }
+    fun unlock(id: String) { if (profile.ach.add(id)) { addXp(100); save(); toast("ACHIEVEMENT — " + ACHS.first { it.id == id }.name); sfx.play("parry") } }
     private fun R() = Rand.f()
     private fun rq(a: Float, b: Float) = Rand.range(a, b)
     fun rebuildPlayerLook() {
@@ -115,7 +122,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         clearWorld(); resetPlayer(); stats.hits = 0; stats.total = 0; stats.last = 0; stats.maxCombo = 0; stats.log.clear()
         if (training) { trainLevel = 1; god = true; inf = true }
         state = "play"; paused = false; score = 0; wave = 0; combo = 0; comboT = 0f; kills = 0; time = 0f; hitStop = 0f; darken = 0f; overT = 0f; slowT = 0f
-        surviveT = 0f; nextBossT = 90f; bossIdx = 0; perkT = 50f; bossesDown = 0; bossHit = false; curTier = 0; lastRank = -1; tScale = 1f; modNoBlock = false; dailyMod = null
+        runXp = 0; surviveT = 0f; nextBossT = 90f; bossIdx = 0; perkT = 50f; bossesDown = 0; bossHit = false; curTier = 0; lastRank = -1; tScale = 1f; modNoBlock = false; dailyMod = null
         Rand.seeded = null; camYaw = 0f; ctl.clearAll()
         if (m == "daily") {
             Rand.seeded = java.util.Random(dailyNum().toLong()); dailyMod = DAILY_MODS[dailyNum() % DAILY_MODS.size]
@@ -141,6 +148,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     private fun gameOver() {
         state = "over"; overT = 0f; sfx.play("over"); profile.runs++
         if (mode == "survival") score += floor(surviveT).toInt() * 5
+        addXp(score / 50)
         if (!training) {
             lastRank = profile.addScore(mode, score, if (mode == "survival") "${floor(surviveT).toInt()}s" else "W$wave")
             if (mode == "daily") unlock("daily")
@@ -181,6 +189,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (wave > profile.bestWave) { profile.bestWave = wave; save() }
         if (wave >= 5) { unlock("wave5"); profile.mapWave5.add(curMap); if (MAP_ORDER.all { profile.mapWave5.contains(it) }) unlock("maps") }
         if (wave >= 10) unlock("wave10"); if (wave >= 20) unlock("wave20")
+        if (wave > 1) addXp(20 + 5 * wave)                                         // cleared the previous wave
         spawnQ.clear()
         if (mode == "rush") {
             val bi = wave - 1; val t = BOSS_ORDER[bi % BOSS_ORDER.size]; curTier = bi / BOSS_ORDER.size
@@ -290,13 +299,14 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         spark(e.x, e.y + 1.4f * e.T.scale, e.z, 0xffe9a0); groundSpark(e.x, e.z, 0xffc070)
         if (training) { stats.hits++; stats.total += (dmg * 10).toInt(); stats.last = (dmg * 10).toInt(); stats.maxCombo = max(stats.maxCombo, combo); stats.log.add(time to (dmg * 10).toInt())
             floater(e.x + rnd(-0.3f, 0.3f), e.y + 2.9f * e.T.scale, e.z, "-" + (dmg * 10).toInt(), if (dmg >= 2f) 0xffb84d else 0xffffff, if (dmg >= 2f) 22f else 16f) }
-        if (stealthKill) { floater(e.x, e.y + 3.4f, e.z, "SHADOW KILL! +150", 0xb9adff, 22f); score += 150; profile.stealthKills++; if (profile.stealthKills >= 5) unlock("stealth5"); sfx.play("stealth") }
+        if (stealthKill) { floater(e.x, e.y + 3.4f, e.z, "SHADOW KILL! +150", 0xb9adff, 22f); score += 150; profile.stealthKills++; addXp(15); if (profile.stealthKills >= 5) unlock("stealth5"); sfx.play("stealth") }
         if (e.hp <= 0f) killEnemy(e, dx, dz)
     }
     private fun killEnemy(e: Enemy, dx: Float, dz: Float) {
         e.st = "dead"; e.t = 0f; e.vx = dx * 6f; e.vz = dz * 6f; e.vy = 5f; e.ground = false; e.ab = null
         burst(e.x, e.y + 1.2f, e.z, 0xd43b3b, 24, 7f, 2f)
         val pts = e.T.pts + combo * 10; score += pts; kills++; profile.kills++; unlock("first")
+        addXp(if (e.T.boss) 200 + 100 * e.tier else when (e.type) { "brute" -> 30; "fast" -> 15; else -> 10 })
         floater(e.x, e.y + 3f * e.T.scale, e.z, "+$pts", 0xffd77a, 18f)
         sfx.play("heavy"); buzz(if (e.T.boss) 140 else 25); shake = if (e.T.boss) 20f else 8f; hitStop = if (e.T.boss) 0.25f else 0.08f
         val vl = pk("vamp"); if (vl > 0 && p.alive) p.hp = min(p.maxHp, p.hp + 2 * vl)
@@ -328,7 +338,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (p.block && front) {
             if (p.blockT < 0.2f + 0.08f * gl) {
                 sfx.play("parry"); buzz(30); spark(p.x + dx, 1.4f, p.z + dz, 0x77ddff); hitStop = 0.1f; addMeter(20f); floater(p.x, 2.6f, p.z, "PARRY!", 0x77ddff, 20f)
-                profile.parries++; if (profile.parries >= 10) unlock("parry10")
+                profile.parries++; addXp(5); if (profile.parries >= 10) unlock("parry10")
                 if (attacker != null) { attacker.st = "hurt"; attacker.t = 0.9f; attacker.hurtT = 0.9f; attacker.vx = dx * 4f; attacker.vz = dz * 4f; attacker.ab = null }
                 return false
             }

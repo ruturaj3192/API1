@@ -184,11 +184,11 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         else { val jx = if (g.settings.lefty) ER - 130 * bsc else EL + 130 * bsc; val jy = EB - 110 * bsc; disc(jx, jy, JR, 0xffffff, 0.12f); text("MOVE", jx, jy + 5, 13f * bsc, 0xffffff, 0, 0.5f) }
     }
 
-    private fun drawToasts() { g.toasts.forEachIndexed { i, t -> val a = min(1f, t.life * 2); val y = 132f + i * 34; rect(CX - 190, y - 20, 380f, 28f, 0x2a2250, a); frame(CX - 190, y - 20, 380f, 28f, 0xffd24a, 2f, a); text(t.text, CX, y, 15f, 0xffd77a, 0, a) } }
+    private fun drawToasts() { g.toasts.forEachIndexed { i, t -> val a = min(1f, t.life * 2); val y = 104f + i * 34; rect(CX - 190, y - 20, 380f, 28f, 0x2a2250, a); frame(CX - 190, y - 20, 380f, 28f, 0xffd24a, 2f, a); text(t.text, CX, y, 15f, 0xffd77a, 0, a) } }
 
     // ----- menus -----
     private fun drawTitle() {
-        dimAll(0.5f); text("SHADOW", CX, 150f, 100f, 0xcfc8ff); text("A 3D NINJA FIGHTING GAME", CX, 190f, 18f, 0x9a96c0)
+        dimAll(0.5f); text("SHADOW", CX, 150f, 100f, 0xcfc8ff); text("A 3D NINJA FIGHTING GAME", CX, 190f, 18f, 0x9a96c0); drawRankBar(CX, 222f, 300f)
         val items = listOf(Triple("FIGHT", "fight", 0x3a2f78 to 0x9b8cff), Triple("TRAINING GROUND", "training", 0x1f4a35 to 0x6ad17a), Triple("BOSS RUSH", "rush", 0x6a2a2a to 0xff8a8a), Triple("SURVIVAL", "survival", 0x6a4a1f to 0xffc46a),
             Triple("DAILY CHALLENGE", "daily", 0x4a3a78 to 0xd0b0ff), Triple("PROFILE", "profile", 0x2a2a40 to 0x9a96c0), Triple("SETTINGS", "settings", 0x2a2a40 to 0x9a96c0))
         items.forEachIndexed { i, (label, id, cols) ->
@@ -201,6 +201,14 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         uiBtn(CX, 534f, 220f, 30f, "HOW TO PLAY", 0x1c1830, size = 14f) { g.screen = "help" }
         val dm = DAILY_MODS[dailyNum() % DAILY_MODS.size]; text("Today's daily: ${dm.name} — ${dm.desc} · map: ${MAPS[MAP_ORDER[dailyNum() % MAP_ORDER.size]]!!.name}", CX, 563f, 12f, 0xd0b0ff)
         val best = g.profile.board["fight"]?.firstOrNull()?.s ?: 0; text(if (best > 0) "Best fight score: $best   ·   Best wave: ${g.profile.bestWave}" else "Pick a mode to begin", CX, 581f, 13f, 0x9a96c0)
+    }
+    /** Rank name + progress bar to the next rank, centred on x. */
+    private fun drawRankBar(x: Float, y: Float, w: Float) {
+        val xp = g.profile.xp; val i = rankIndex(xp); val r = RANKS[i]; val nxt = RANKS.getOrNull(i + 1)
+        for (k in 0 until 8) rect(x - w / 2 + k * (w / 8) + 1, y - 24, w / 8 - 2, 4f, if (k < r.stripes) r.color else 0x2a2a3a)
+        text(r.name.uppercase(), x, y - 4, 16f, r.color)
+        if (nxt != null) { bar(x - w / 2, y + 2, w, 7f, (xp - r.xp).toFloat() / (nxt.xp - r.xp), r.color); text("$xp / ${nxt.xp} XP  →  ${nxt.name}", x, y + 22, 11f, 0x9a96c0) }
+        else text("$xp XP — highest rank reached", x, y + 18, 11f, 0x9a96c0)
     }
     fun titleAction(id: String) { when (id) { "profile", "settings", "help" -> g.screen = id; else -> g.startRun(id) } }
 
@@ -226,7 +234,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         uiBtn(CX, 548f, 200f, 40f, "BACK") { g.screen = null; g.save() }
     }
     private fun drawProfile() {
-        val pr = g.profile; dimAll(0.92f); text("PROFILE", CX, 44f, 34f, 0xcfc8ff); text("STATS", 40f, 82f, 14f, 0xffd77a, -1)
+        val pr = g.profile; dimAll(0.92f); text("PROFILE", 40f, 44f, 34f, 0xcfc8ff, -1); drawRankBar(CX + 130, 44f, 360f); text("STATS", 40f, 82f, 14f, 0xffd77a, -1)
         listOf("Runs played" to pr.runs, "Enemies defeated" to pr.kills, "Best wave" to pr.bestWave, "Best combo" to pr.maxCombo, "Perfect parries" to pr.parries, "Shadow kills" to pr.stealthKills, "Bosses beaten" to pr.bossKills.values.sum())
             .forEachIndexed { i, (k, v) -> text(k, 40f, 108f + i * 24, 13f, 0xbbbbbb, -1); text("$v", 250f, 108f + i * 24, 13f, 0xffffff, 1) }
         text("SKINS (tap to equip)", 310f, 82f, 14f, 0xffd77a, -1)
@@ -260,6 +268,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         dimAll(0.62f); text("DEFEATED", CX, 150f, 60f, 0xff6a6a)
         text("Score ${g.score}  ·  " + (if (g.mode == "survival") "Survived ${g.surviveT.toInt()}s" else if (g.mode == "rush") "Bosses ${g.bossesDown}" else "Wave ${g.wave}") + "  ·  Defeated ${g.kills}", CX, 205f, 22f)
         val key = g.mode; val b = g.profile.board[key] ?: arrayListOf()
+        run { val rk = RANKS[rankIndex(g.profile.xp)]; if (!g.training) text("+${g.runXp} XP   ·   ${rk.name}", CX, 262f, 15f, rk.color) }
         text(if (g.lastRank == 0) "★ NEW BEST ★" else if (g.lastRank > 0) "Rank #${g.lastRank + 1} on this device" else "", CX, 238f, 18f, 0xffd24a)
         text("TOP SCORES — ${key.uppercase()}", CX, 285f, 13f, 0x9a96c0); b.take(5).forEachIndexed { i, r -> text("${i + 1}.  ${r.s}   (${r.w})   ${r.d}", CX, 312f + i * 22, 15f, if (i == g.lastRank) 0xffd24a else 0xdddddd) }
         uiBtn(CX - 110, 480f, 200f, 44f, "RETRY") { if (g.overT > 0.4f) g.startRun(g.mode) }; uiBtn(CX + 110, 480f, 200f, 44f, "MAIN MENU") { g.goTitle() }
