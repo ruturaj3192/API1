@@ -51,6 +51,9 @@ class SceneRenderer(val g: Game) {
     // screen-space weather
     private val weather = Array(380) { floatArrayOf(Rand.plainRange(-34f, 34f), Rand.plainRange(0f, 22f), Rand.plainRange(-34f, 34f), Rand.plainRange(0f, 6.28f)) }
     private var appliedMap = ""
+    private class GhostCopy(val props: List<Prop3>) { var life = 0.28f }
+    private val ghosts = ArrayList<GhostCopy>()
+    private val bp = Vector3(); private val bq = Vector3()
     private val ground get() = g.world.groundInst
 
     init { cam.near = 0.3f; cam.far = 130f }
@@ -78,7 +81,7 @@ class SceneRenderer(val g: Game) {
         cam.position.x += (p.x + dx - cam.position.x) * k; cam.position.y += (ty + dy - cam.position.y) * k; cam.position.z += (p.z + dz - cam.position.z) * k
         if (g.shake > 0f && g.settings.shake) cam.position.add(rnd(-1f, 1f) * g.shake * 0.012f, rnd(-1f, 1f) * g.shake * 0.012f, rnd(-1f, 1f) * g.shake * 0.012f)
         cam.up.set(0f, 1f, 0f); cam.lookAt(p.x, ty, p.z)
-        val base = if (Gdx.graphics.width < Gdx.graphics.height) 75f else 55f; val fovT = base - (if (g.slowT > 0f) 12f else 0f); cam.fieldOfView += (fovT - cam.fieldOfView) * 0.15f
+        val base = if (Gdx.graphics.width < Gdx.graphics.height) 75f else 55f; val cz = if (g.cine > 0f) 7f * min(1f, g.cine / 0.5f) else 0f; val fovT = base - (if (g.slowT > 0f) 12f else 0f) + g.fovKick - cz; cam.fieldOfView += (fovT - cam.fieldOfView) * 0.15f
         cam.update()
     }
 
@@ -147,10 +150,14 @@ class SceneRenderer(val g: Game) {
         val chars = ArrayList<Ent>(); chars.add(g.p); chars.addAll(g.enemies)
         for (e in chars) {
             pose(e, e !== g.p, time, dt)
+            if (e === g.p) captureEffects()
             e.rig.all.forEach { batch.render(it.inst, env) }
             val sh = e.shadow ?: Prop3(Shapes.blob).also { e.shadow = it }; val a = if (e.dead() ) 0f else 0.35f * (1f - clamp(e.y / 4f, 0f, 0.8f)); sh.opacity(max(0.02f, a)); place(sh, e.x, 0f, e.z, e.r * 2.2f, 1f, e.r * 2.2f); if (a > 0f) batch.render(sh.inst, env)
         }
         for (q in g.gems) { val i = q.inst ?: Prop3(Shapes.gem).also { it.paint(0x6ae6ff); q.inst = it }; if (q.life > 4f || floor(q.t * 8f).toInt() % 2 == 0) { place(i, q.x, q.y + sin(q.t * 5f) * 0.05f, q.z, 1.4f, 1.4f, 1.4f, q.t * 3f); batch.render(i.inst, env) } }
+        // dash afterimages
+        for (gh in ghosts) { gh.life -= dt; val a = clamp(gh.life / 0.28f, 0f, 1f) * 0.5f; gh.props.forEach { it.opacity(max(0.03f, a)); batch.render(it.inst, env) } }
+        ghosts.removeAll { it.life <= 0f }
         // projectiles, hazards, trails, decals
         for (s in g.projs) { val i = s.inst ?: Prop3(Shapes.shuriken).also { it.paint(s.color); s.inst = it }; val sc = if (s.big) 2.6f else 1f; place(i, s.x, s.y, s.z, sc, 1f, sc, s.spin); batch.render(i.inst, env) }
         for (h in g.hazards) {
@@ -167,6 +174,15 @@ class SceneRenderer(val g: Game) {
         batch.end()
     }
     private val prOpacity = HashMap<Prop3, Float>()
+    /** After the player is posed: leave an afterimage while dashing and sample the blade for the slash swoosh. */
+    private fun captureEffects() {
+        if (g.wantGhost) { g.wantGhost = false; val list = g.p.rig.all.map { src -> Prop3(src.model).also { it.inst.transform.set(src.inst.transform); it.paint(0x8a7bff) } }; ghosts.add(GhostCopy(list)) }
+        val p = g.p
+        if (p.st == "attack" || p.st == "special" || p.st == "dash") {
+            val m = p.rig.blade.inst.transform; bp.set(0f, -0.525f, 0f).mul(m); bq.set(0f, 0.525f, 0f).mul(m)
+            g.ribbon.add(floatArrayOf(bp.x, bp.y, bp.z, bq.x, bq.y, bq.z, 0.24f)); while (g.ribbon.size > 40) g.ribbon.removeAt(0)
+        }
+    }
     private fun Ent.dead() = st == "dead" && this !== g.p
 
     // ----- 2D layers drawn around the 3D world -----

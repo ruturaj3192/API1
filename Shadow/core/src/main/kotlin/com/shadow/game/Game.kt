@@ -40,6 +40,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     var wave = 0; var score = 0; var combo = 0; var comboT = 0f; var kills = 0; var time = 0f; var overT = 0f; var curTier = 0
     var tutStep = 0; var tutComplete = false; private var tutDelay = 0f; private var tutMove = 0f; private var tutCam = 0f; private var tutLastCam = 0f; private var tutLx = 0f; private var tutLz = 0f; private val tutBase = IntArray(8)
     var evHits = 0; var evStage3 = 0; var evDash = 0; var evStar = 0; var evParry = 0; var evSpecial = 0; var evStealth = 0; var evShadow = 0
+    val ribbon = ArrayList<FloatArray>(); var fovKick = 0f; var cine = 0f; var comboPulse = 0f; var wantGhost = false; private var ghostT = 0f; private var dustT = 0f
     var runXp = 0; var bannerSub = ""; var storyPage = 0
     var bossHit = false; var bossesDown = 0; var surviveT = 0f; var nextBossT = 90f; var bossIdx = 0; var perkT = 50f; var lastRank = -1
     val spawnQ = ArrayList<String>(); var spawnT = 0f
@@ -195,11 +196,11 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         spawnQ.clear()
         if (mode == "rush") {
             val bi = wave - 1; val t = BOSS_ORDER[bi % BOSS_ORDER.size]; curTier = bi / BOSS_ORDER.size
-            bannerText = "BOSS $wave — ${if (curTier > 0) "ASCENDED " else ""}${TYPES[t]!!.name}"; bannerSub = BOSS_LORE[t] ?: ""; banner = 2.6f; sfx.bossIn(t); spawnQ.add(t); spawnT = 1.5f; return
+            bannerText = "BOSS $wave — ${if (curTier > 0) "ASCENDED " else ""}${TYPES[t]!!.name}"; bannerSub = BOSS_LORE[t] ?: ""; banner = 2.6f; sfx.bossIn(t); cine = 2.6f; spawnQ.add(t); spawnT = 1.5f; return
         }
         val boss = wave % 5 == 0; val bossType = BOSS_ORDER[((wave / 5 - 1).coerceAtLeast(0)) % BOSS_ORDER.size]; curTier = if (boss) bossTier(wave) else 0
         bannerText = if (boss) "BOSS — ${if (curTier > 0) "ASCENDED " else ""}${TYPES[bossType]!!.name}" else "WAVE $wave"; bannerSub = if (boss) BOSS_LORE[bossType] ?: "" else ""; banner = 2.6f
-        if (boss) sfx.bossIn(bossType)
+        if (boss) { sfx.bossIn(bossType); cine = 2.6f }
         val grunts = 2 + floor(wave * 1.2f).toInt(); val fast = if (wave >= 2) wave / 2 else 0
         repeat(grunts) { spawnQ.add("grunt") }; repeat(fast) { spawnQ.add("fast") }
         if (wave >= 4) repeat((wave - 1) / 3) { spawnQ.add("brute") }
@@ -296,7 +297,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         val armor = ((e.T.boss || e.T.armor) && (e.st == "windup" || e.st == "strike" || e.st == "charge")) || e.st == "stun"
         if (!armor) { e.st = "hurt"; e.t = 0.3f; e.hurtT = 0.3f; e.vx = dx * kb; e.vz = dz * kb; if (launch > 0f) { e.vy = launch; e.ground = false }; e.ab = null }
         else { e.vx = dx * kb * 0.2f; e.vz = dz * kb * 0.2f }
-        combo++; comboT = 2.2f; addMeter(min(dmg, 5f) * 4); score += 10 * min(combo, 10)
+        combo++; comboPulse = 1f; comboT = 2.2f; addMeter(min(dmg, 5f) * 4); score += 10 * min(combo, 10)
         if (combo > profile.maxCombo) profile.maxCombo = combo; if (combo >= 15) unlock("combo15")
         spark(e.x, e.y + 1.4f * e.T.scale, e.z, 0xffe9a0); groundSpark(e.x, e.z, 0xffc070)
         if (training) { stats.hits++; stats.total += (dmg * 10).toInt(); stats.last = (dmg * 10).toInt(); stats.maxCombo = max(stats.maxCombo, combo); stats.log.add(time to (dmg * 10).toInt())
@@ -311,6 +312,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (!training && e.type != "dummy") dropGems(e.x, e.z, ((if (e.T.boss) 25 + 10 * e.tier else when (e.type) { "brute" -> 4; "fast" -> 2; else -> 1 }) * (1 + 0.2f * profile.upgrade("luck"))).toInt().coerceAtLeast(1))
         addXp(if (e.T.boss) 200 + 100 * e.tier else when (e.type) { "brute" -> 30; "fast" -> 15; else -> 10 })
         floater(e.x, e.y + 3f * e.T.scale, e.z, "+$pts", 0xffd77a, 18f)
+        if (e.T.boss) fovKick = -12f
         sfx.play("heavy"); buzz(if (e.T.boss) 140 else 25); shake = if (e.T.boss) 20f else 8f; hitStop = if (e.T.boss) 0.25f else 0.08f
         val vl = pk("vamp"); if (vl > 0 && p.alive) p.hp = min(p.maxHp, p.hp + 2 * vl)
         if (e.T.boss) {
@@ -330,7 +332,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             if (d < w.reach + e.r && (d < 0.9f || (dx * fx + dz * fz) / d > w.cone) && abs(e.y - p.y) < 2f) { damageEnemy(e, dmg, dx / d, dz / d, kb, launch); hit = true }
         }
         damageProps(p.x, p.z, w.reach, fx, fz, w.cone)
-        if (hit) { evHits++; if (st == 3) evStage3++; sfx.play(if (st == 3) "heavy" else "hit"); hitStop = if (st == 3) 0.1f else 0.05f; shake = max(shake, if (st == 3) 9f else 4f) }
+        if (hit) { evHits++; if (st == 3) { evStage3++; fovKick = -5f }; sfx.play(if (st == 3) "heavy" else "hit"); hitStop = if (st == 3) 0.1f else 0.05f; shake = max(shake, if (st == 3) 9f else 4f) }
     }
 
     /** Returns true if the player actually took damage. [hazard] attacks (slams, lightning) have no facing so they can't be parried. */
@@ -340,7 +342,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         val front = dx * sin(p.face) + dz * cos(p.face) > 0.2f; val gl = pk("guard")
         if (p.block && front) {
             if (p.blockT < 0.2f + 0.08f * gl) {
-                sfx.play("parry"); buzz(30); spark(p.x + dx, 1.4f, p.z + dz, 0x77ddff); hitStop = 0.1f; addMeter(20f); floater(p.x, 2.6f, p.z, "PARRY!", 0x77ddff, 20f)
+                sfx.play("parry"); buzz(30); spark(p.x + dx, 1.4f, p.z + dz, 0x77ddff); hitStop = 0.1f; slowT = max(slowT, 0.4f); flash = max(flash, 0.55f); fovKick = -7f; burst(p.x + dx, 1.4f, p.z + dz, 0xffffff, 18, 9f); addMeter(20f); floater(p.x, 2.6f, p.z, "PARRY!", 0x77ddff, 20f)
                 profile.parries++; evParry++; addXp(5); if (profile.parries >= 10) unlock("parry10")
                 if (attacker != null) { attacker.st = "hurt"; attacker.t = 0.9f; attacker.hurtT = 0.9f; attacker.vx = dx * 4f; attacker.vz = dz * 4f; attacker.ab = null }
                 return false
@@ -385,6 +387,10 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         time += dt
         if (state == "over") overT += dt
         if (state == "play") { updatePlayer(dt) } else { p.t += dt; p.vx *= 0.9f; p.vz *= 0.9f; p.x += p.vx * dt; p.z += p.vz * dt; p.vy -= 28 * dt; p.y = max(0f, p.y + p.vy * dt); p.fade = min(0.5f, p.t * 0.2f) }
+        fovKick += (0f - fovKick) * min(1f, dt * 7f); comboPulse = max(0f, comboPulse - dt * 4f); cine = max(0f, cine - dt)
+        run { val fast = p.dashT > 0f || (p.sp != null && (p.sp!!.type == "cres" || p.sp!!.type == "step")); if (fast) { ghostT -= dt; if (ghostT <= 0f) { ghostT = 0.05f; wantGhost = true } }
+            if (state == "play" && p.st == "run" && p.ground && hypot(p.vx, p.vz) > 3f) { dustT -= dt; if (dustT <= 0f) { dustT = 0.11f; repeat(2) { parts.add(Part(p.x + rnd(-0.2f, 0.2f), 0.08f, p.z + rnd(-0.2f, 0.2f), rnd(-0.6f, 0.6f), rnd(0.4f, 1.1f), rnd(-0.6f, 0.6f), 0.45f, 0xb8b0c8, -1.5f)) } } } }
+        for (r in ribbon) r[6] -= dt; ribbon.removeAll { it[6] <= 0f }
         updateGems(dt); runPending(dt); if (mode == "tutorial") updateTutorial(dt); updateSpawning(dt); updateEnemies(dt); updatePickups(dt)
         enemies.removeAll { it.dead && it.fade > 1f }
         // projectiles
@@ -421,7 +427,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             music.wave = wave; spawnT -= dt; val cap = min(10, 4 + wave / 2)
             if (spawnT <= 0f && nAlive < cap) { val r = R(); spawnEnemy(if (r < 0.55f) "grunt" else if (r < 0.85f) "fast" else (if (wave >= 4) "brute" else "grunt")); spawnT = max(0.5f, 2.4f - surviveT * 0.012f) }
             nextBossT -= dt
-            if (nextBossT <= 0f && enemies.none { it.T.boss && !it.dead }) { curTier = bossIdx / BOSS_ORDER.size; val t = BOSS_ORDER[bossIdx % BOSS_ORDER.size]; bossIdx++; bannerText = "BOSS — " + TYPES[t]!!.name; bannerSub = BOSS_LORE[t] ?: ""; banner = 2.4f; sfx.bossIn(t); spawnEnemy(t); nextBossT = 100f }
+            if (nextBossT <= 0f && enemies.none { it.T.boss && !it.dead }) { curTier = bossIdx / BOSS_ORDER.size; val t = BOSS_ORDER[bossIdx % BOSS_ORDER.size]; bossIdx++; bannerText = "BOSS — " + TYPES[t]!!.name; bannerSub = BOSS_LORE[t] ?: ""; banner = 2.4f; sfx.bossIn(t); cine = 2.6f; spawnEnemy(t); nextBossT = 100f }
             perkT -= dt; if (perkT <= 0f) { perkT = 55f; openPerks(null) }
             return
         }
@@ -451,7 +457,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             if (ctl.press.contains("dash") && pl.dashCd <= 0f && pl.dashT <= 0f && spend(20f)) {
                 val dl = pk("dashm"); pl.dashT = 0.2f; pl.dashCd = 0.7f * 0.7f.pow(dl); pl.inv = max(pl.inv, 0.28f + 0.06f * dl); pl.atkT = 0f; pl.sp = null; pl.st = "dash"
                 if (iv[2] > 0.1f) { pl.dx = iv[0] / iv[2]; pl.dz = iv[1] / iv[2] } else { pl.dx = sin(pl.face); pl.dz = cos(pl.face) }
-                pl.face = atan2(pl.dx, pl.dz); evDash++; sfx.play("dash"); burst(pl.x, 0.6f, pl.z, 0x6a5acd, 8, 3f)
+                pl.face = atan2(pl.dx, pl.dz); evDash++; fovKick = 9f; sfx.play("dash"); burst(pl.x, 0.6f, pl.z, 0x6a5acd, 8, 3f)
             }
             if (pl.dashT > 0f) { pl.dashT -= dt; pl.vx = pl.dx * 17f; pl.vz = pl.dz * 17f; if (pl.dashT <= 0f) pl.st = "idle" }
             else if (pl.sp != null) updateSpecial(dt)
@@ -495,7 +501,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (pl.st != "block") pl.block = false
         ctl.press.clear()
         pl.vy -= 28f * dt; pl.x += pl.vx * dt; pl.z += pl.vz * dt; pl.y += pl.vy * dt
-        if (pl.y <= 0f) { if (!pl.ground && pl.vy < -8f) sfx.play("land"); pl.y = 0f; pl.vy = 0f; pl.ground = true }
+        if (pl.y <= 0f) { if (!pl.ground && pl.vy < -8f) { sfx.play("land"); burst(pl.x, 0.1f, pl.z, 0xb8b0c8, 14, 4f, 0.5f) }; pl.y = 0f; pl.vy = 0f; pl.ground = true }
         clampArena(pl, ARENA); resolveCollide(pl)
         if (pl.dashT > 0f) burst(pl.x, rnd(0.2f, 1.8f), pl.z, 0x7d6bff, 1, 0.5f)
         pl.run += dt * (6 + hypot(pl.vx, pl.vz) * 1.4f) * (if (pl.st == "run") 1f else 0f)

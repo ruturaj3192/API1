@@ -8,6 +8,8 @@ import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import com.badlogic.gdx.graphics.g2d.TextureRegion
+import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator
 import com.badlogic.gdx.math.Vector3
 import kotlin.math.floor
@@ -29,7 +31,7 @@ val TOUCH_BTNS = listOf(
 class Hud(val g: Game, val scene: SceneRenderer) {
     val sb = SpriteBatch(); private val cam = OrthographicCamera()
     private lateinit var font: BitmapFont; private val layout = GlyphLayout()
-    private lateinit var px: Texture; private lateinit var circ: Texture; private lateinit var ringT: Texture
+    private lateinit var pxR: TextureRegion; private lateinit var glowT: Texture; private lateinit var px: Texture; private lateinit var circ: Texture; private lateinit var ringT: Texture
     var scale = 1f; var offX = 0f; var offY = 0f; var EL = 0f; var ER = LW; var ET = 0f; var EB = LH; var CX = LW / 2; var hudK = 1f; var bsc = 1f; var JR = 50f
     val ui = ArrayList<UiHit>()
     // joystick (design-space coordinates)
@@ -42,6 +44,8 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         val par = FreeTypeFontGenerator.FreeTypeFontParameter().apply { size = 72; flip = true; minFilter = Texture.TextureFilter.Linear; magFilter = Texture.TextureFilter.Linear; characters = FreeTypeFontGenerator.DEFAULT_CHARS + "←→↑↓★☆♪×—·►◄‖⛶◆" }
         font = gen.generateFont(par); gen.dispose(); font.setUseIntegerPositions(false)
         val pm = Pixmap(2, 2, Pixmap.Format.RGBA8888); pm.setColor(Color.WHITE); pm.fill(); px = Texture(pm).apply { setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear) }; pm.dispose()
+        pxR = TextureRegion(px)
+        val gp = Pixmap(128, 128, Pixmap.Format.RGBA8888); for (r in 62 downTo 1) { val k = 1f - r / 62f; gp.setColor(1f, 1f, 1f, (k * k).coerceIn(0.02f, 1f)); gp.fillCircle(64, 64, r) }; glowT = Texture(gp).apply { setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear) }; gp.dispose()
         val c = Pixmap(128, 128, Pixmap.Format.RGBA8888); c.setColor(Color.WHITE); c.fillCircle(64, 64, 62); circ = Texture(c).apply { setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear) }; c.dispose()
         val rp = Pixmap(128, 128, Pixmap.Format.RGBA8888); rp.setColor(Color.WHITE); for (i in 0 until 8) rp.drawCircle(64, 64, 62 - i); ringT = Texture(rp).apply { setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear) }; rp.dispose()
     }
@@ -68,6 +72,13 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         layout.setText(font, t); val w = layout.width
         font.draw(sb, layout, if (align < 0) x else if (align == 0) x - w / 2 else x - w, y - font.capHeight * 1.0f)
     }
+    /** A line of a given thickness (design units). */
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float, w: Float, hex: Int, a: Float) {
+        val dx = x2 - x1; val dy = y2 - y1; val len = kotlin.math.sqrt(dx * dx + dy * dy); if (len < 0.01f) return
+        c(hex, a); sb.draw(pxR, x1, y1 - w / 2, 0f, w / 2, len, w, 1f, 1f, Math.toDegrees(kotlin.math.atan2(dy, dx).toDouble()).toFloat())
+    }
+    private fun glow(x: Float, y: Float, r: Float, hex: Int, a: Float) { c(hex, a); sb.draw(glowT, x - r, y - r, r * 2, r * 2) }
+    private inline fun additive(block: () -> Unit) { sb.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE); block(); sb.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA) }
     fun dimAll(a: Float) { rect(EL - 2, ET - 2, ER - EL + 4, EB - ET + 4, 0x05040f, a) }
 
     private fun hit(x: Float, y: Float, w: Float, h: Float, fn: (() -> Unit)?, drag: ((Float) -> Unit)? = null) { ui.add(UiHit(x, y, w, h, fn, drag)) }
@@ -100,8 +111,10 @@ class Hud(val g: Game, val scene: SceneRenderer) {
             when (g.screen) { "shop" -> drawShop(); "story" -> drawStory(); "help" -> drawHelp(); "settings" -> drawSettings(); "profile" -> drawProfile(); else -> drawTitle() }
             drawToasts(); sb.end(); return
         }
+        drawWorldFx(time)
         drawWeatherAndParticles(dt, time)
         drawGameHud(time)
+        drawScreenFx(time)
         when {
             g.screen == "shop" -> drawShop(); g.screen == "story" -> drawStory(); g.screen == "perk" -> drawPerks(); g.screen == "settings" -> drawSettings(); g.screen == "help" -> drawHelp(); g.screen == "profile" -> drawProfile()
             g.paused -> drawPause(); g.state == "over" -> drawOver()
@@ -109,6 +122,44 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         drawToasts(); sb.end()
     }
 
+    private val lampColor = mapOf("bamboo" to 0xffc060, "mountain" to 0xff9a40, "castle" to 0xff9a30, "reeds" to 0xffd070)
+    /** Glowing lamps, boss auras, gems and the sword swoosh (all additive, so they look like light). */
+    private fun drawWorldFx(time: Float) {
+        additive {
+            val lc = lampColor[g.curMap] ?: 0xffc060
+            for ((i, l) in g.world.lamps.withIndex()) { val q = proj(l[0], if (g.curMap == "mountain") 0.9f else 2.8f, l[1]) ?: continue; val fl = 0.85f + 0.15f * sin(time * 7f + i * 1.7f); glow(q[0], q[1], 46f * fl, lc, 0.45f) }
+            for (e in g.enemies) if (e.T.boss && !e.dead) { val q = proj(e.x, e.y + 1.5f * e.T.scale, e.z) ?: continue; glow(q[0], q[1], (110f + 18f * sin(time * 3f)) * e.T.scale, e.T.scarf, if (e.phase2) 0.42f else 0.26f) }
+            for (q in g.gems) { val s = proj(q.x, q.y, q.z) ?: continue; glow(s[0], s[1], 16f, 0x6ae6ff, 0.55f) }
+            for (s in g.projs) { val q = proj(s.x, s.y, s.z) ?: continue; glow(q[0], q[1], if (s.big) 40f else 18f, s.color, 0.6f) }
+            if (g.p.alive) { val q = proj(g.p.x, g.p.y + 1.2f, g.p.z); if (q != null) glow(q[0], q[1], 70f, g.scarfColor, 0.16f) }
+            val rb = g.ribbon                                                   // sword swoosh: a fan of glowing lines between the blade's base and tip
+            for (i in 0 until rb.size - 1) { val a = rb[i]; val b = rb[i + 1]; val life = clamp(a[6] / 0.24f, 0f, 1f)
+                val t1 = proj(a[0], a[1], a[2]); val t2 = proj(b[0], b[1], b[2]); val b1 = proj(a[3], a[4], a[5]); val b2 = proj(b[3], b[4], b[5]); if (t1 == null || t2 == null || b1 == null || b2 == null) continue
+                for (k in 0..3) { val f = k / 3f; line(lerp(b1[0], t1[0], f), lerp(b1[1], t1[1], f), lerp(b2[0], t2[0], f), lerp(b2[1], t2[1], f), 5f, g.scarfColor, 0.22f * life) }
+                line(t1[0], t1[1], t2[0], t2[1], 4.5f * life + 1f, 0xffffff, 0.8f * life) }
+        }
+    }
+    /** Full-screen feel: flash, danger vignette, speed lines, boss-intro letterbox, combo callouts. */
+    private fun drawScreenFx(time: Float) {
+        val p = g.p
+        if (g.darken > 0f) dimAll(min(0.5f, g.darken * 0.5f))
+        if (g.flash > 0f) rect(EL - 2, ET - 2, ER - EL + 4, EB - ET + 4, 0xffffff, g.flash * 0.45f)
+        // danger vignette (low health) + red edge flash when hit
+        val danger = if (p.alive) clamp(1f - p.hp / (p.maxHp * 0.35f), 0f, 1f) else 0f; val hitF = if (p.hurtT > 0.15f) (p.hurtT - 0.15f) / 0.2f else 0f
+        val va = max(danger * (0.28f + 0.14f * sin(time * 7f)), hitF * 0.5f)
+        if (va > 0.01f) additiveFree { for (i in 0 until 6) { val t = 26f * (i + 1); val a = va * (1f - i / 6f) * 0.55f; rect(EL, ET, ER - EL, t - 26f * i, 0xff1a1a, a * 0.5f); rect(EL, EB - (t - 26f * i), ER - EL, t - 26f * i, 0xff1a1a, a * 0.5f); rect(EL, ET, t - 26f * i, EB - ET, 0xff1a1a, a * 0.5f); rect(ER - (t - 26f * i), ET, t - 26f * i, EB - ET, 0xff1a1a, a * 0.5f) } }
+        // speed lines while dashing
+        if (p.dashT > 0f || (p.sp?.type == "cres")) additive { val cx = CX; val cy = (ET + EB) / 2f; for (i in 0 until 26) { val ang = rnd(0f, TAU); val r0 = rnd(150f, 260f); val r1 = r0 + rnd(110f, 260f); line(cx + kotlin.math.cos(ang) * r0 * 1.5f, cy + sin(ang) * r0, cx + kotlin.math.cos(ang) * r1 * 1.5f, cy + sin(ang) * r1, 2f, 0xffffff, 0.35f) } }
+        // boss-intro letterbox
+        if (g.cine > 0f) { val k = ease(min(1f, min((2.6f - g.cine) / 0.4f, g.cine / 0.5f))); val h = 62f * k; rect(EL - 2, ET - 2, ER - EL + 4, h + 2, 0x000000); rect(EL - 2, EB - h, ER - EL + 4, h + 2, 0x000000)
+            val b = g.enemies.firstOrNull { it.T.boss }; if (b != null && k > 0.6f) { text(b.name, CX, EB - h + 40, 22f + 6f * k, b.T.scarf, 0, k) } }
+        // combo callouts
+        if (g.combo >= 5 && g.state == "play") {
+            val tier = when { g.combo >= 40 -> "LEGENDARY" to 0xffffff; g.combo >= 25 -> "UNREAL" to 0xff6af0; g.combo >= 15 -> "AWESOME" to 0xffd24a; g.combo >= 10 -> "GREAT" to 0x6ae6ff; else -> "NICE" to 0x8fe3a0 }
+            val s = 1f + 0.45f * g.comboPulse; text(tier.first, ER - 14 - 52f * hudK, (if (g.training) 32f else 62f) * hudK + ET + 4f, 18f * hudK * s, tier.second, 1)
+        }
+    }
+    private inline fun additiveFree(block: () -> Unit) = block()
     private fun drawWeatherAndParticles(dt: Float, time: Float) {
         scene.weatherPoints(dt, time)?.let { pts ->
             val kind = g.world.def.particles
@@ -325,5 +376,5 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         text("TOP SCORES — ${key.uppercase()}", CX, 285f, 13f, 0x9a96c0); b.take(5).forEachIndexed { i, r -> text("${i + 1}.  ${r.s}   (${r.w})   ${r.d}", CX, 312f + i * 22, 15f, if (i == g.lastRank) 0xffd24a else 0xdddddd) }
         uiBtn(CX - 110, 480f, 200f, 44f, "RETRY") { if (g.overT > 0.4f) g.startRun(g.mode) }; uiBtn(CX + 110, 480f, 200f, 44f, "MAIN MENU") { g.goTitle() }
     }
-    fun dispose() { sb.dispose(); font.dispose(); px.dispose(); circ.dispose(); ringT.dispose() }
+    fun dispose() { sb.dispose(); font.dispose(); glowT.dispose(); px.dispose(); circ.dispose(); ringT.dispose() }
 }
