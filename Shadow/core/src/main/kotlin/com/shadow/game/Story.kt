@@ -2,7 +2,7 @@ package com.shadow.game
 
 /** The player's ninja: who they are, and the lore lines used by the game. */
 /** Shown on the title screen so you can tell which build is installed. */
-const val BUILD_TAG = "build 10 · energy bar"
+const val BUILD_TAG = "build 11 · gems · energy"
 const val HERO_NAME = "Ren Tsukikage"
 const val HERO_TITLE = "The Last Moon Shadow"
 
