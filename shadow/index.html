@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>SHADOW 3D</title>
 <meta name="claude:search" content="SHADOW is a 3D ninja action game played from behind your character in a moonlit bamboo courtyard. Slash combos, block, parry, sneak and assassinate, throw shuriken, and pick perks between waves while fighting rival ninjas and eight different bosses with their own music, and four maps (bamboo courtyard, mountain pass, castle keep, reed marsh). Modes include co-op for two players, Boss Rush, Survival, a Daily Challenge and a Training Ground, with unlockable skins, achievements, weapons and gamepad or touch controls. Similar to a 3D beat-em-up or Ninja Gaiden-style game.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0a0a1c">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
-  html,body{margin:0;height:100%;background:#050507;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;font-family:system-ui,sans-serif}
+  html,body{margin:0;height:100%;background:#050507;overflow:hidden;touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;font-family:system-ui,sans-serif}
   canvas{position:absolute;left:0;top:0;width:100vw;height:100vh;display:block;outline:none}
   #hud{pointer-events:none}
   #err{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:#ccc;text-align:center;padding:20px}
@@ -18,6 +18,7 @@
 <body>
 <canvas id="gl" tabindex="0"></canvas>
 <canvas id="hud"></canvas>
+<div id="sa" style="position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)"></div>
 <div id="err">Could not load the 3D engine (three.js). Check your connection and reload.</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>window.THREE || document.write('<script src="vendor/three.min.js"><\/script>');</script>
@@ -217,7 +218,11 @@ function startMusic() {
 
 // ---------- settings / profile (saved in this browser when allowed) ----------
 const jparse = (k, d) => { try { return Object.assign(d, JSON.parse(store.get(k) || '{}')); } catch (e) { return d; } };
-const settings = jparse('shadowSettings', { music: 0.55, sfx: 0.9, cam: 1, lefty: false, perf: false, shake: true });
+const coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);          // phone / tablet
+const firstRun = store.get('shadowSettings') === null;
+const settings = jparse('shadowSettings', { music: 0.55, sfx: 0.9, cam: 1, lefty: false, perf: false, shake: true, haptics: true });
+if (firstRun && coarse) settings.perf = true;                                              // phones start in performance mode
+const buzz = ms => { if (settings.haptics !== false && navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) {} } };
 const profile = jparse('shadowProfile', { bestWave: 0, kills: 0, bossKills: {}, parries: 0, maxCombo: 0, stealthKills: 0, ach: {}, skin: 'shadow', runs: 0, board: {}, dailyBest: {} });
 for (const k of ['fight', 'rush', 'survival', 'daily', 'coop']) profile.board[k] = profile.board[k] || [];
 const saveSettings = () => store.set('shadowSettings', JSON.stringify(settings));
@@ -271,6 +276,7 @@ const KEYMAP = {
 const KEYMAP2 = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Comma: 'jump', Period: 'attack', Slash: 'dash', Semicolon: 'block', Quote: 'star', Backslash: 'special' };
 const TITLE_KEYS = { Enter: 'fight', Digit1: 'fight', Digit2: 'coop', Digit3: 'rush', Digit4: 'survival', Digit5: 'daily', KeyT: 'training', KeyF: 'profile', KeyO: 'settings', KeyH: 'help' };
 function act(I, a, down) {
+  if (a === 'skill') { if (down && !I.held[a]) { I.skillT = 0.35; I.press.attack = true; } I.held[a] = down; return; }   // touch SKILL = slash + the direction the stick is held
   if (a === 'mute') { if (down && !I.held[a]) toggleMute(); I.held[a] = down; return; }
   if (a === 'pause') { if (down && !I.held[a]) togglePause(); I.held[a] = down; return; }
   if (down && !I.held[a]) I.press[a] = true; I.held[a] = down;
@@ -312,14 +318,22 @@ function pollPads() {
   }
 }
 
-// on-screen controls (logical coordinates)
+// on-screen controls: anchored to the real screen edges (ex/ey = distance from the right/bottom edge), scaled up on small screens
 const BTN = [
-  { a: 'attack', x: 820, y: 515, r: 56, t: 'SLASH' }, { a: 'jump', x: 820, y: 395, r: 40, t: 'JUMP' },
-  { a: 'dash', x: 715, y: 548, r: 40, t: 'DASH' }, { a: 'star', x: 700, y: 440, r: 34, t: 'STAR' },
-  { a: 'block', x: 600, y: 548, r: 34, t: 'BLOCK' }, { a: 'special', x: 590, y: 450, r: 30, t: 'SHADOW' }, { a: 'sneak', x: 490, y: 548, r: 30, t: 'SNEAK' },
+  { a: 'attack', ex: 88, ey: 88, r: 54, t: 'SLASH' }, { a: 'jump', ex: 70, ey: 205, r: 36, t: 'JUMP' },
+  { a: 'dash', ex: 195, ey: 62, r: 36, t: 'DASH' }, { a: 'skill', ex: 205, ey: 158, r: 34, t: 'SKILL' },
+  { a: 'star', ex: 312, ey: 72, r: 30, t: 'STAR' }, { a: 'block', ex: 308, ey: 168, r: 32, t: 'BLOCK' },
+  { a: 'special', ex: 190, ey: 240, r: 30, t: 'SHADOW' }, { a: 'sneak', ex: 310, ey: 250, r: 28, t: 'SNEAK' },
 ];
-const bpos = b => ({ x: settings.lefty ? W - b.x : b.x, y: b.y });
-let usingTouch = false;
+const bpos = b => ({ x: settings.lefty ? EL + b.ex * bsc : ER - b.ex * bsc, y: EB - b.ey * bsc, r: b.r * bsc });
+function goFullscreen() {
+  try {
+    const el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen; if (!f) return;
+    const r = f.call(el); const lock = () => { try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} };
+    if (r && r.then) r.then(lock).catch(() => {}); else lock();
+  } catch (e) {}
+}
+let usingTouch = coarse, allowPortrait = false, wantFS = false;
 const pointers = new Map();
 let camYaw = 0, camPitch = 0.55, camDist = 9.5, camIdle = 0;
 
@@ -340,8 +354,8 @@ glc.addEventListener('pointerdown', e => {
   if (paused || screen) return;
   try { glc.setPointerCapture(e.pointerId); } catch (er) {}
   if (usingTouch && e.pointerType === 'touch') {
-    for (const b of BTN) { const q = bpos(b); if (Math.hypot(p.x - q.x, p.y - q.y) < b.r + 14) { pointers.set(e.pointerId, { btn: b.a }); setAction(b.a, true); return; } }
-    if ((settings.lefty ? p.x > W * 0.5 : p.x < W * 0.5) && joy.id === null) { joy.id = e.pointerId; joy.ox = joy.x = p.x; joy.oy = joy.y = p.y; pointers.set(e.pointerId, { joy: true }); return; }
+    for (const b of BTN) { const q = bpos(b); if (Math.hypot(p.x - q.x, p.y - q.y) < q.r + 10) { pointers.set(e.pointerId, { btn: b.a }); setAction(b.a, true); return; } }
+    if ((settings.lefty ? p.x > (EL + ER) / 2 : p.x < (EL + ER) / 2) && joy.id === null) { joy.id = e.pointerId; joy.ox = joy.x = p.x; joy.oy = joy.y = p.y; pointers.set(e.pointerId, { joy: true }); return; }
   }
   pointers.set(e.pointerId, { cam: true, lx: e.clientX });
 });
@@ -352,6 +366,7 @@ glc.addEventListener('pointermove', e => {
   else if (r.cam) { camYaw -= (e.clientX - r.lx) * 0.006 * settings.cam; r.lx = e.clientX; camIdle = 0; }
 });
 function endPointer(e) {
+  if (wantFS) { wantFS = false; goFullscreen(); }
   if (dragging && dragging.id === e.pointerId) { dragging = null; saveSettings(); }
   const r = pointers.get(e.pointerId); if (!r) return;
   if (r.btn) setAction(r.btn, false);
@@ -363,7 +378,7 @@ glc.addEventListener('contextmenu', e => e.preventDefault());
 
 // ---------- three.js setup ----------
 const hud = document.getElementById('hud'), hctx = hud.getContext('2d');
-let scale = 1, offX = 0, offY = 0, dpr = 1;
+let scale = 1, offX = 0, offY = 0, dpr = 1, EL = 0, ER = W, ET = 0, EB = H, CX = W / 2, hudK = 1, bsc = 1, JR = 50;   // EL/ER/ET/EB = the real screen edges in HUD units
 const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x3a2a5a, 0.012);
@@ -373,6 +388,9 @@ function resize() {
   renderer.setPixelRatio(settings.perf ? 1 : dpr); renderer.setSize(innerWidth, innerHeight, false);
   hud.width = Math.round(innerWidth * dpr); hud.height = Math.round(innerHeight * dpr);
   scale = Math.min(hud.width / W, hud.height / H); offX = (hud.width - W * scale) / 2; offY = (hud.height - H * scale) / 2;
+  const cs = scale / dpr, sa = getComputedStyle(document.getElementById('sa')), si = n => (parseFloat(sa[n]) || 0) / cs;   // css px per HUD unit; notch / safe-area insets
+  EL = -offX / scale + si('paddingLeft'); ER = (hud.width - offX) / scale - si('paddingRight'); ET = -offY / scale + si('paddingTop'); EB = (hud.height - offY) / scale - si('paddingBottom'); CX = (EL + ER) / 2;
+  hudK = clamp(0.9 / cs, 1, 1.5); bsc = clamp(0.95 / cs, 1, 1.3); JR = 50 * bsc;                // bigger text and touch buttons on small screens
   camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 75 : 55; camera.updateProjectionMatrix();
   camDist = camera.aspect < 1 ? 12 : 9.5;
 }
@@ -1028,7 +1046,7 @@ function killEnemy(e, dx, dz) {
   burst(e.x, e.y + 1.2, e.z, 0xd43b3b, 24, 7, 2);
   const pts = e.T.pts + combo * 10; score += pts; kills++; profile.kills++; unlock('first');
   floater(e.x, e.y + 3 * e.T.scale, e.z, '+' + pts, '#ffd77a', 18);
-  sfx.heavy(); shake = e.T.boss ? 20 : 8; hitStop = e.T.boss ? 0.25 : 0.08;
+  sfx.heavy(); buzz(e.T.boss ? 140 : 25); shake = e.T.boss ? 20 : 8; hitStop = e.T.boss ? 0.25 : 0.08;
   const vl = pk(player, 'vamp'); if (vl && player.alive) player.hp = Math.min(player.maxHp, player.hp + 2 * vl);
   if (e.T.boss) {
     profile.bossKills[e.type] = (profile.bossKills[e.type] || 0) + 1; bossesDown++; if (!bossHit) unlock('flawless'); if (mode === 'rush' && bossesDown >= 5) unlock('rush');
@@ -1060,14 +1078,14 @@ function hurtPlayer(dmg, from) {
   const front = dx * Math.sin(p.face) + dz * Math.cos(p.face) > 0.2, gl = pk(p, 'guard');
   if (p.block && front) {
     if (p.blockT < 0.2 + 0.08 * gl) {
-      sfx.parry(); spark(p.x + dx, 1.4, p.z + dz, 0x77ddff); hitStop = 0.1; addMeter(20); floater(p.x, 2.6, p.z, 'PARRY!', '#7df', 20); profile.parries++; if (profile.parries >= 10) unlock('parry10');
+      sfx.parry(); buzz([20, 30, 20]); spark(p.x + dx, 1.4, p.z + dz, 0x77ddff); hitStop = 0.1; addMeter(20); floater(p.x, 2.6, p.z, 'PARRY!', '#7df', 20); profile.parries++; if (profile.parries >= 10) unlock('parry10');
       if (from.kind === 'enemy') { from.st = 'hurt'; from.t = 0.9; from.hurtT = 0.9; from.vx = dx * 4; from.vz = dz * 4; from.ab = null; }
       return false;
     }
     sfx.block(); spark(p.x + dx, 1.4, p.z + dz, 0xcccccc); p.vx = -dx * 3; p.vz = -dz * 3; p.hp -= dmg * 0.15 * (1 - 0.25 * gl); shake = 3; checkDead(); return false;
   }
   p.sp = null; p.hp -= dmg; p.hurtT = 0.35; p.inv = 0.7; p.st = 'hurt'; p.atkT = 0; p.stage = 0; p.dashT = 0; bossHit = true;
-  p.vx = -dx * 7; p.vz = -dz * 7; p.vy = 4; p.ground = false; shake = 12; hitStop = 0.07; sfx.hurt();
+  p.vx = -dx * 7; p.vz = -dz * 7; p.vy = 4; p.ground = false; shake = 12; hitStop = 0.07; sfx.hurt(); buzz(70);
   burst(p.x, 1.3, p.z, 0xff3b3b, 16, 5, 1); combo = 0; comboT = 0; checkDead(); return true;
 }
 function checkDead() {
@@ -1083,7 +1101,7 @@ function checkDead() {
 function inputVec(I) {
   let ix = (I.held.right || I.held.aright ? 1 : 0) - (I.held.left || I.held.aleft ? 1 : 0), iz = (I.held.up || I.held.aup ? 1 : 0) - (I.held.down || I.held.adown ? 1 : 0);
   if (I.padMove) { ix += I.padMove.x; iz -= I.padMove.y; }
-  if (I.joy && I.joy.id !== null) { const jx = I.joy.x - I.joy.ox, jy = I.joy.y - I.joy.oy, m = Math.hypot(jx, jy); if (m > 8) { const k = Math.min(1, m / 50) / m; ix = jx * k; iz = -jy * k; } }
+  if (I.joy && I.joy.id !== null) { const jx = I.joy.x - I.joy.ox, jy = I.joy.y - I.joy.oy, m = Math.hypot(jx, jy); if (m > 8) { const k = Math.min(1, m / JR) / m; ix = jx * k; iz = -jy * k; } }
   const m = Math.hypot(ix, iz); if (m > 1) { ix /= m; iz /= m; }
   const Fx = -Math.sin(camYaw), Fz = -Math.cos(camYaw), Rx = Math.cos(camYaw), Rz = -Math.sin(camYaw);
   return { x: Rx * ix + Fx * iz, z: Rz * ix + Fz * iz, m: Math.min(1, m) };
@@ -1150,10 +1168,11 @@ function update(dt) {
 // directional specials: hold a key and press Slash. Arrow keys move without triggering them.
 const SP = { rise: { name: 'RISING DRAGON', cd: 1.3, dur: 0.45 }, sweep: { name: 'GROUND SWEEP', cd: 1.1, dur: 0.45 }, step: { name: 'SHADOW STEP', cd: 2.0, dur: 0.4 }, cres: { name: 'CRESCENT DASH', cd: 1.3, dur: 0.3 } };
 function specialDir(I) {
+  if (I.skillT > 0) { let d = 'cres'; if (I.joy && I.joy.id !== null) { const jx = I.joy.x - I.joy.ox, jy = I.joy.y - I.joy.oy; if (Math.hypot(jx, jy) > 0.35 * JR) d = Math.abs(jx) > Math.abs(jy) ? (jx < 0 ? 'step' : 'cres') : (jy < 0 ? 'rise' : 'sweep'); } return d; }
   if (I === in2) { if (I.kd.ShiftRight) { if (I.kd.ArrowDown) return 'sweep'; if (I.kd.ArrowUp) return 'rise'; if (I.kd.ArrowLeft && !I.kd.ArrowRight) return 'step'; if (I.kd.ArrowRight && !I.kd.ArrowLeft) return 'cres'; } }
   else { if (I.kd.KeyS) return 'sweep'; if (I.kd.KeyW) return 'rise'; if (I.kd.KeyA && !I.kd.KeyD) return 'step'; if (I.kd.KeyD && !I.kd.KeyA) return 'cres'; }
   if (I.padMod && I.padSpec) return I.padSpec;
-  if (I.joy && I.joy.id !== null) { const jx = I.joy.x - I.joy.ox, jy = I.joy.y - I.joy.oy; if (Math.hypot(jx, jy) > 75) return Math.abs(jx) > Math.abs(jy) ? (jx < 0 ? 'step' : 'cres') : (jy < 0 ? 'rise' : 'sweep'); }   // touch: over-drag the stick
+  if (I.joy && I.joy.id !== null) { const jx = I.joy.x - I.joy.ox, jy = I.joy.y - I.joy.oy; if (Math.hypot(jx, jy) > 1.5 * JR) return Math.abs(jx) > Math.abs(jy) ? (jx < 0 ? 'step' : 'cres') : (jy < 0 ? 'rise' : 'sweep'); }   // touch: over-drag the stick
   return null;
 }
 function startSpecial(p, type) {
@@ -1199,7 +1218,7 @@ function updateSpecial(dt, p) {
   if (s.t >= s.dur) { if (s.type === 'cres') { p.vx *= 0.25; p.vz *= 0.25; } p.sp = null; p.st = 'idle'; p.comboWin = 0.3; }
 }
 function updatePlayer(dt, p) {
-  const I = p.input;
+  const I = p.input; I.skillT = Math.max(0, (I.skillT || 0) - dt);
   for (const k in p.spCd) p.spCd[k] -= dt;
   if (training && god) p.hp = p.maxHp;
   const maxAmmo = 5 + 2 * pk(p, 'stars'); if (training && inf) { p.meter = 100; p.ammo = maxAmmo; }
@@ -1565,17 +1584,34 @@ function drawTitle() {
   ];
   items.forEach(([label, id, bg, line, key], i) => {
     const x = i % 2 ? 610 : 290, y = 258 + Math.floor(i / 2) * 58;
-    uiBtn(x, y, 290, 46, label, () => titleAction(id), { bg, line, size: 20 }); text(key, x + 133, y - 14, 10, '#ffffff99', 'right');
+    uiBtn(x, y, 290, 46, label, () => titleAction(id), { bg, line, size: 20 }); if (!usingTouch) text(key, x + 133, y - 14, 10, '#ffffff99', 'right');
   });
   const dm = dailyModNow(), best = (profile.board.fight[0] || {}).s || 0; text('Today’s daily: ' + dm.name + ' — ' + dm.desc + ' · map: ' + MAPS[MAP_ORDER[dailyNum() % MAP_ORDER.length]].name, W / 2, 563, 12, '#d0b0ff');
   const sel = settings.map || 'bamboo', mapName = sel === 'random' ? 'Random map' : MAPS[sel].name, twist = sel === 'random' ? 'A different map every run' : MAPS[sel].twist;
   uiBtn(240, 482, 46, 34, '◀', () => cycleMap(-1), { size: 18, bg: '#1c1830' }); uiBtn(660, 482, 46, 34, '▶', () => cycleMap(1), { size: 18, bg: '#1c1830' });
   text('MAP: ' + mapName, W / 2, 481, 19, '#fff'); text(twist + '   (← → to change)', W / 2, 501, 11, '#9a96c0');
-  uiBtn(W / 2, 534, 220, 30, 'HOW TO PLAY  [H]', () => titleAction('help'), { size: 14, bg: '#1c1830' });
+  uiBtn(W / 2, 534, 220, 30, 'HOW TO PLAY  [H]', () => titleAction('help'), { size: 14, bg: '#1c1830' }); uiBtn(ER - 74, ET + 26, 124, 30, '⛶ FULLSCREEN', () => { wantFS = true; }, { size: 12, bg: '#1c1830' });
   text(best ? 'Best fight score: ' + best + '   ·   Best wave: ' + profile.bestWave : 'Pick a mode to begin', W / 2, 581, 13, '#9a96c0');
   if (usingPad) text('🎮 Gamepad connected — press A / X to start a fight', W / 2, 596, 11, '#8fe3a0');
 }
+function portraitBlock() { return usingTouch && !allowPortrait && innerHeight > innerWidth * 1.05; }
+function drawRotate() {
+  dimAll(0.96); const t = performance.now() / 1000;
+  hctx.save(); hctx.translate(CX, 215); hctx.rotate(-0.5 - Math.abs(Math.sin(t * 1.6)) * 1.1);
+  hctx.fillStyle = '#251f40'; hctx.strokeStyle = '#9b8cff'; hctx.lineWidth = 6; hctx.fillRect(-34, -62, 68, 124); hctx.strokeRect(-34, -62, 68, 124); hctx.fillStyle = '#9b8cff'; hctx.fillRect(-10, 50, 20, 5); hctx.restore();
+  text('ROTATE YOUR PHONE', CX, 360, 34, '#cfc8ff'); text('SHADOW plays best in landscape', CX, 395, 18, '#9a96c0');
+  uiBtn(CX, 450, 300, 50, 'GO FULLSCREEN', () => { wantFS = true; }, { size: 20 }); uiBtn(CX, 515, 260, 40, 'Play in portrait anyway', () => { allowPortrait = true; }, { size: 15, bg: '#1c1830' });
+}
+function drawTouchHelp() {
+  dimAll(0.9); text('TOUCH CONTROLS', W / 2, 60, 36, '#cfc8ff');
+  const L = [['MOVE', 'Touch and drag anywhere on the left half — the stick appears under your thumb'], ['CAMERA', 'Drag on empty space on the right to turn the camera'], ['SLASH', 'Tap 3 times for a combo  ·  JUMP  ·  DASH to dodge  ·  STAR throws a shuriken'],
+    ['BLOCK', 'Hold to guard. Tap it right before a hit lands = PARRY'], ['SKILL', 'Hold the stick ↑ Rising Dragon · ↓ Ground Sweep · ← Shadow Step · → Crescent Dash, then tap SKILL'],
+    ['SHADOW', 'Shadow Strike once the blue meter is full  ·  SNEAK: hold to creep for stealth kills'], ['MORE', 'Pause with the ‖ button. Settings has a left-handed layout, vibration and performance mode']];
+  let y = 120; for (const [k, v] of L) { text(k, 40, y, 18, '#ffd77a', 'left'); text(v, 40, y + 24, 15, '#ddd', 'left'); y += 62; }
+  uiBtn(W / 2, 566, 200, 40, 'BACK', closeScreen);
+}
 function drawHelp() {
+  if (usingTouch) { drawTouchHelp(); return; }
   dimAll(0.88); text('HOW TO PLAY', W / 2, 52, 34, '#cfc8ff');
   const L = [
     ['MOVE', 'WASD or Arrow keys  ·  Camera: Q / E or drag  ·  Jump: Space  ·  Sneak: hold H'], ['ATTACK', 'J = Slash (tap 3x for a combo)  ·  K = Dash (dodge)  ·  L = Shuriken'],
@@ -1595,11 +1631,12 @@ function drawSettings() {
   uiSlider(W / 2, 140, 420, 'Music volume', settings.music, 0, 1, v => { settings.music = v; applySettings(); });
   uiSlider(W / 2, 205, 420, 'Sound effects volume', settings.sfx, 0, 1, v => { settings.sfx = v; applySettings(); });
   uiSlider(W / 2, 270, 420, 'Camera sensitivity', settings.cam, 0.4, 2.2, v => { settings.cam = v; }, v => v.toFixed(1) + 'x');
-  uiToggle(W / 2, 335, 420, 'Left-handed touch layout', settings.lefty, () => { settings.lefty = !settings.lefty; saveSettings(); });
-  uiToggle(W / 2, 385, 420, 'Performance mode (phones)', settings.perf, () => { settings.perf = !settings.perf; applySettings(); saveSettings(); setMap(curMap); });
-  uiToggle(W / 2, 435, 420, 'Screen shake', settings.shake, () => { settings.shake = !settings.shake; saveSettings(); });
-  text('Performance mode lowers resolution, turns off shadows and thins the bamboo.', W / 2, 480, 12, '#888');
-  uiBtn(W / 2, 540, 200, 40, 'BACK', closeScreen);
+  uiToggle(W / 2, 320, 420, 'Left-handed touch layout', settings.lefty, () => { settings.lefty = !settings.lefty; saveSettings(); });
+  uiToggle(W / 2, 366, 420, 'Performance mode (phones)', settings.perf, () => { settings.perf = !settings.perf; applySettings(); saveSettings(); setMap(curMap); });
+  uiToggle(W / 2, 412, 420, 'Screen shake', settings.shake, () => { settings.shake = !settings.shake; saveSettings(); });
+  uiToggle(W / 2, 458, 420, 'Vibration (phones)', settings.haptics !== false, () => { settings.haptics = settings.haptics === false; saveSettings(); buzz(40); });
+  text('Performance mode lowers resolution, turns off shadows and thins the bamboo.', W / 2, 494, 12, '#888');
+  uiBtn(W / 2, 548, 200, 40, 'BACK', closeScreen);
 }
 function drawProfile() {
   dimAll(0.9); text('PROFILE', W / 2, 44, 34, '#cfc8ff');
@@ -1645,6 +1682,7 @@ function drawPlayerBars(p, x, y, label) {
 function drawHUD() {
   hctx.setTransform(1, 0, 0, 1, 0, 0); hctx.clearRect(0, 0, hud.width, hud.height);
   hctx.setTransform(scale, 0, 0, scale, offX, offY); ui = [];
+  if (portraitBlock()) { drawRotate(); return; }
   if (darken > 0) { hctx.fillStyle = `rgba(0,0,0,${Math.min(.5, darken * .5)})`; hctx.fillRect(-offX / scale, -offY / scale, hud.width / scale, hud.height / scale); }
   if (flashFx > 0) { hctx.fillStyle = `rgba(255,255,255,${flashFx * .45})`; hctx.fillRect(-offX / scale, -offY / scale, hud.width / scale, hud.height / scale); }
   if (state === 'title') {
@@ -1662,9 +1700,10 @@ function drawHUD() {
   }
   for (const pr of pickups) { const s = project(pr.x, 2.4, pr.z); if (s) text(WEAPONS[pr.weapon].name, s.x, s.y, 13, '#ffd24a'); }
   for (const f of floaters) { const s = project(f.x, f.y, f.z); if (!s) continue; hctx.globalAlpha = Math.min(1, f.life * 1.5); text(f.text, s.x, s.y, f.size, f.color); hctx.globalAlpha = 1; }
-  drawPlayerBars(p, 14, 20, 'P1'); if (coop) drawPlayerBars(players[1], 14, 100, 'P2');
+  hctx.save(); hctx.translate(EL, ET); hctx.scale(hudK, hudK); drawPlayerBars(p, 10, 14, 'P1'); if (coop) drawPlayerBars(players[1], 10, 94, 'P2');
   const anyUnaware = enemies.some(e => e.unaware && e.st !== 'dead');
-  if (anyUnaware && p.alive) { const lit = inLight(p.x, p.z), msg = zoneAt(p.x, p.z) === 'reeds' ? 'HIDDEN IN THE REEDS' : p.sneak ? 'SNEAKING (H)' : lit ? 'EXPOSED — in the light' : 'IN SHADOW'; text(msg, 250, 80, 11, p.sneak || !lit ? '#8fe3a0' : '#ffb84d', 'right'); }
+  if (anyUnaware && p.alive) { const lit = inLight(p.x, p.z), msg = zoneAt(p.x, p.z) === 'reeds' ? 'HIDDEN IN THE REEDS' : p.sneak ? 'SNEAKING (H)' : lit ? 'EXPOSED — in the light' : 'IN SHADOW'; text(msg, 246, 76, 11, p.sneak || !lit ? '#8fe3a0' : '#ffb84d', 'right'); }
+  hctx.restore();
   if (!usingTouch && !coop) {
     [['W', 'rise', 'RISE'], ['S', 'sweep', 'SWEEP'], ['A', 'step', 'STEP'], ['D', 'cres', 'DASH']].forEach(([key, id, name], i) => {
       const x = W / 2 - 150 + i * 76, y = H - 46, f = 1 - clamp(p.spCd[id] / (SP[id].cd * Math.pow(0.75, pk(p, 'cooldown'))), 0, 1);
@@ -1672,41 +1711,43 @@ function drawHUD() {
       hctx.strokeStyle = f >= 1 ? '#9b8cff' : '#555'; hctx.lineWidth = 1; hctx.strokeRect(x, y, 68, 30); text(key + '+J ' + name, x + 34, y + 19, 10, f >= 1 ? '#fff' : '#999');
     });
   }
-  if (training) text('TRAINING GROUND · LEVEL ' + trainLevel, W / 2, 32, 18, '#8fe3a0');
+  if (training) text('TRAINING GROUND · LEVEL ' + trainLevel, CX, 30 + ET, 18 * hudK, '#8fe3a0');
   else {
-    text(mode === 'rush' ? 'BOSS ' + wave : mode === 'survival' ? 'DANGER ' + wave : 'WAVE ' + wave, W / 2, 32, 18, '#9a96c0'); text('SCORE ' + score, W - 16, 32, 22, '#fff', 'right');
-    const tm = mode === 'survival' ? surviveT : time; text(MAPS[curMap].name + '  ·  ' + (mode === 'daily' && dailyMod ? dailyMod.name + '  ·  ' : '') + Math.floor(tm / 60) + ':' + String(Math.floor(tm % 60)).padStart(2, '0'), W / 2, 50, 12, '#777');
+    text(mode === 'rush' ? 'BOSS ' + wave : mode === 'survival' ? 'DANGER ' + wave : 'WAVE ' + wave, CX, 30 + ET, 18 * hudK, '#9a96c0'); text('SCORE ' + score, ER - 12, 30 + ET, 22 * hudK, '#fff', 'right');
+    const tm = mode === 'survival' ? surviveT : time; text(MAPS[curMap].name + '  ·  ' + (mode === 'daily' && dailyMod ? dailyMod.name + '  ·  ' : '') + Math.floor(tm / 60) + ':' + String(Math.floor(tm % 60)).padStart(2, '0'), CX, 50 + ET + (hudK - 1) * 12, 12 * hudK, '#777');
   }
   if (training) {
     stats.log = stats.log.filter(h => h.t > time - 3); const dps = stats.log.reduce((a, h) => a + h.d, 0) / 3;
     text(`HITS ${stats.hits}   LAST ${stats.last}   DPS ${dps.toFixed(0)}   TOTAL ${stats.total}   BEST COMBO ${stats.maxCombo}`, W / 2, 100, 14, '#cfe', 'center');
     if (!paused && !screen) for (const b of TRAIN_BTNS) {
       const on = b.id === 'god' ? god : b.id === 'inf' ? inf : null;
-      uiBtn(b.x + b.w / 2, b.y + b.h / 2, b.w, b.h, '', () => trainAction(b.id), { bg: on === null ? '#1c2a22' : on ? '#1f5a35' : '#3a2230', line: '#6ad17a', alpha: 0.78 });
-      text(b.t + (on === null ? '' : on ? '  ON' : '  OFF'), b.x + 8, b.y + 17, 12, '#fff', 'left');
+      uiBtn(EL + b.x + b.w / 2, b.y + b.h / 2, b.w, b.h, '', () => trainAction(b.id), { bg: on === null ? '#1c2a22' : on ? '#1f5a35' : '#3a2230', line: '#6ad17a', alpha: 0.78 });
+      text(b.t + (on === null ? '' : on ? '  ON' : '  OFF'), EL + b.x + 8, b.y + 17, 12, '#fff', 'left');
     }
   }
-  if (combo > 1) text(combo + ' HIT', W - 16, training ? 32 : 62, 22 + Math.min(combo, 10), '#ffd77a', 'right');
+  if (combo > 1) text(combo + ' HIT', ER - 12, (training ? 30 : 30 + 30 * hudK) + ET, (22 + Math.min(combo, 10)) * hudK, '#ffd77a', 'right');
   const boss = enemies.find(e => e.T.boss && e.st !== 'dead');
   if (boss) { bar(W / 2 - 200, 58, 400, 12, boss.hp / boss.maxHp, boss.phase2 ? '#ff5a3a' : '#ffcf3a'); text(boss.name, W / 2, 88, 12, boss.phase2 ? '#ff5a3a' : '#ffcf3a'); }
   if (banner > 0) { hctx.globalAlpha = Math.min(1, banner); text(bannerText, W / 2, 210, bannerText.length > 40 ? 24 : bannerText.length > 26 ? 32 : bannerText.length > 12 ? 44 : 70, '#cfc8ff'); hctx.globalAlpha = 1; }
-  // pause + mute buttons
-  for (const [id, x, y] of [['pause', 866, 118], ['mute', 866, 166]]) {
-    hctx.globalAlpha = .55; hctx.fillStyle = '#1c1830'; hctx.beginPath(); hctx.arc(x, y, 22, 0, 7); hctx.fill();
-    hctx.strokeStyle = '#7d6bff'; hctx.lineWidth = 2; hctx.stroke(); hctx.globalAlpha = 1; hctx.fillStyle = '#fff';
-    if (id === 'pause') { hctx.fillRect(x - 7, y - 8, 5, 16); hctx.fillRect(x + 2, y - 8, 5, 16); }
-    else { text('♪', x, y + 7, 20); if (muted) { hctx.strokeStyle = '#ff5a5a'; hctx.beginPath(); hctx.moveTo(x - 10, y + 10); hctx.lineTo(x + 10, y - 10); hctx.stroke(); } }
-    if (!paused && !screen && state === 'play') uiHit(x, y, 54, 54, () => (id === 'pause' ? togglePause() : toggleMute()));
-  }
+  // pause + mute buttons (top-right, below the score)
+  { const r = 22 * hudK, px = ER - 8 - r, py0 = ET + (training ? 34 : 70) * hudK + r;
+    [['pause', px, py0], ['mute', px, py0 + r * 2 + 8]].forEach(([id, x, y]) => {
+      hctx.globalAlpha = .55; hctx.fillStyle = '#1c1830'; hctx.beginPath(); hctx.arc(x, y, r, 0, 7); hctx.fill();
+      hctx.strokeStyle = '#7d6bff'; hctx.lineWidth = 2; hctx.stroke(); hctx.globalAlpha = 1; hctx.fillStyle = '#fff'; const u = r / 22;
+      if (id === 'pause') { hctx.fillRect(x - 7 * u, y - 8 * u, 5 * u, 16 * u); hctx.fillRect(x + 2 * u, y - 8 * u, 5 * u, 16 * u); }
+      else { text('♪', x, y + 7 * u, 20 * u); if (muted) { hctx.strokeStyle = '#ff5a5a'; hctx.beginPath(); hctx.moveTo(x - 10 * u, y + 10 * u); hctx.lineTo(x + 10 * u, y - 10 * u); hctx.stroke(); } }
+      if (!paused && !screen && state === 'play') uiHit(x, y, r * 2 + 8, r * 2 + 8, () => (id === 'pause' ? togglePause() : toggleMute()));
+    }); }
   if (usingTouch && state === 'play' && !paused && !screen) {
     for (const b of BTN) {
       const q = bpos(b), on = held[b.a]; hctx.globalAlpha = on ? .6 : .3; hctx.fillStyle = b.a === 'special' && p.meter >= 100 ? '#5ad1ff' : '#7d6bff';
-      hctx.beginPath(); hctx.arc(q.x, q.y, b.r, 0, 7); hctx.fill(); hctx.globalAlpha = .9; text(b.t, q.x, q.y + 5, b.t.length > 4 ? 11 : 14); hctx.globalAlpha = 1;
+      hctx.beginPath(); hctx.arc(q.x, q.y, q.r, 0, 7); hctx.fill(); hctx.strokeStyle = '#cfc8ff'; hctx.lineWidth = 2; hctx.globalAlpha = on ? .9 : .5; hctx.stroke();
+      hctx.globalAlpha = .95; text(b.t, q.x, q.y + 5 * bsc, (b.t.length > 4 ? 11 : 14) * bsc); hctx.globalAlpha = 1;
     }
     if (joy.id !== null) {
-      hctx.globalAlpha = .35; hctx.strokeStyle = '#fff'; hctx.lineWidth = 3; hctx.beginPath(); hctx.arc(joy.ox, joy.oy, 50, 0, 7); hctx.stroke();
-      hctx.fillStyle = '#fff'; hctx.beginPath(); hctx.arc(joy.ox + clamp(joy.x - joy.ox, -50, 50), joy.oy + clamp(joy.y - joy.oy, -50, 50), 22, 0, 7); hctx.fill(); hctx.globalAlpha = 1;
-    }
+      hctx.globalAlpha = .35; hctx.strokeStyle = '#fff'; hctx.lineWidth = 3; hctx.beginPath(); hctx.arc(joy.ox, joy.oy, JR, 0, 7); hctx.stroke();
+      hctx.fillStyle = '#fff'; hctx.beginPath(); hctx.arc(joy.ox + clamp(joy.x - joy.ox, -JR, JR), joy.oy + clamp(joy.y - joy.oy, -JR, JR), 22 * bsc, 0, 7); hctx.fill(); hctx.globalAlpha = 1;
+    } else { hctx.globalAlpha = 0.18; hctx.fillStyle = '#fff'; const jx = settings.lefty ? ER - 130 * bsc : EL + 130 * bsc, jy = EB - 110 * bsc; hctx.beginPath(); hctx.arc(jx, jy, JR, 0, 7); hctx.fill(); text('MOVE', jx, jy + 5, 13 * bsc); hctx.globalAlpha = 1; }
   }
   if (screen === 'perk') drawPerks();
   else if (screen === 'settings') drawSettings();
@@ -1736,9 +1777,15 @@ function drawToasts() {
 players = [createPlayer(0)]; player = players[0]; players[0].rig.g.visible = true;
 setMap(pickMap() === 'random' ? 'bamboo' : pickMap());
 camera.position.set(0, 4, 14);
-let last = performance.now();
+let last = performance.now(), emaDt = 0.016, slowFrames = 0, autoPerfDone = false;
 function frame(now) {
   const raw = Math.min(0.05, (now - last) / 1000); last = now; pollPads();
+  emaDt += (raw - emaDt) * 0.05;
+  if (state === 'play' && !paused && !screen && time > 4 && !settings.perf && !autoPerfDone) {                    // slow device? switch to performance mode once
+    if (emaDt > 0.034 && ++slowFrames > 180) { autoPerfDone = true; settings.perf = true; saveSettings(); applySettings(); setMap(curMap); toast('Low frame rate — Performance mode turned on'); }
+    else if (emaDt <= 0.034) slowFrames = Math.max(0, slowFrames - 1);
+  }
+  if (portraitBlock() && state === 'play' && !paused && !screen) togglePause();
   if (slowT > 0) slowT -= raw;
   const dt = raw * (slowT > 0 ? 0.3 : 1) * tScale;
   for (const t of toasts) t.life -= raw; while (toasts.length && toasts[0].life <= 0) toasts.shift();
@@ -1747,7 +1794,7 @@ function frame(now) {
   renderer.render(scene, camera); drawHUD(); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__dbg = () => ({ state, paused, screen, mode, coop, player, players, enemies, props, pickups, wave, score, camYaw, profile, settings });
+window.__dbg = () => ({ EL, ER, ET, EB, hudK, bsc, JR, usingTouch, coarse, state, paused, screen, mode, coop, player, players, enemies, props, pickups, wave, score, camYaw, profile, settings });
 </script>
 </body>
 </html>
