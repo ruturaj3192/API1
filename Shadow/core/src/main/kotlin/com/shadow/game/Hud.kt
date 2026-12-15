@@ -205,7 +205,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
     /** Rank name + progress bar to the next rank, centred on x. */
     private fun drawRankBar(x: Float, y: Float, w: Float) {
         val xp = g.profile.xp; val i = rankIndex(xp); val r = RANKS[i]; val nxt = RANKS.getOrNull(i + 1)
-        for (k in 0 until 8) rect(x - w / 2 + k * (w / 8) + 1, y - 24, w / 8 - 2, 4f, if (k < r.stripes) r.color else 0x2a2a3a)
+        for (k in 0 until 9) rect(x - w / 2 + k * (w / 9) + 1, y - 24, w / 9 - 2, 4f, if (k < r.stripes) r.color else 0x2a2a3a)
         text(r.name.uppercase(), x, y - 4, 16f, r.color)
         if (nxt != null) { bar(x - w / 2, y + 2, w, 7f, (xp - r.xp).toFloat() / (nxt.xp - r.xp), r.color); text("$xp / ${nxt.xp} XP  →  ${nxt.name}", x, y + 22, 11f, 0x9a96c0) }
         else text("$xp XP — highest rank reached", x, y + 18, 11f, 0x9a96c0)

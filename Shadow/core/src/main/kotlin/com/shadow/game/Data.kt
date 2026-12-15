@@ -68,7 +68,7 @@ class ScoreRow(val s: Int, val w: String, val d: String)
 class Rank(val name: String, val xp: Int, val color: Int, val stripes: Int)
 val RANKS = listOf(
     Rank("Academy Student", 0, 0x9a96c0, 0), Rank("Genin", 200, 0x8fe3a0, 1), Rank("Chunin", 700, 0x6ad1ff, 2), Rank("Special Jonin", 1600, 0x7d9bff, 3),
-    Rank("Jonin", 3200, 0xb08aff, 4), Rank("ANBU", 6000, 0xff8a8a, 5), Rank("Shadow Blade", 10000, 0xffb84d, 6), Rank("Kage", 16000, 0xffd24a, 7), Rank("Legendary Shadow", 25000, 0xffffff, 8),
+    Rank("Jonin", 3200, 0xb08aff, 4), Rank("Sensei", 4500, 0xd8a0ff, 5), Rank("ANBU", 6000, 0xff8a8a, 6), Rank("Shadow Blade", 10000, 0xffb84d, 7), Rank("Kage", 16000, 0xffd24a, 8), Rank("Legendary Shadow", 25000, 0xffffff, 9),
 )
 fun rankIndex(xp: Int): Int { var r = 0; for ((i, k) in RANKS.withIndex()) if (xp >= k.xp) r = i; return r }
 
