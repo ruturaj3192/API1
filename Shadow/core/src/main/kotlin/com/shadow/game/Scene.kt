@@ -25,7 +25,7 @@ import kotlin.math.sin
 /** Shared little models (shadows, shuriken, hazard marks, props). */
 object Shapes {
     lateinit var blob: Model; lateinit var shuriken: Model; lateinit var disc: Model; lateinit var ring: Model; lateinit var line: Model
-    lateinit var barrel: Model; lateinit var lantern: Model; lateinit var bambooProp: Model; lateinit var pickup: Model; lateinit var bolt: Model
+    lateinit var gem: Model; lateinit var barrel: Model; lateinit var lantern: Model; lateinit var bambooProp: Model; lateinit var pickup: Model; lateinit var bolt: Model
     fun init() {
         var k = Baker(); k.disc(0f, 0.03f, 0f, 1f, 0x000000, 20); blob = k.end()
         k = Baker(); k.cyl(0f, 0f, 0f, 0.3f, 0.04f, 0xffffff, 4); k.cyl(0f, 0f, 0f, 0.3f, 0.04f, 0xffffff, 4, ry = PIf / 4); shuriken = k.end()
@@ -37,6 +37,7 @@ object Shapes {
         k = Baker(); for ((ox, oz, h) in listOf(Triple(0f, 0f, 1f), Triple(0.3f, 0.2f, 0.85f), Triple(-0.28f, 0.1f, 0.95f))) k.cyl(ox, 1.8f * h, oz, 0.12f, 3.6f * h, 0x3f8a5a, 6); bambooProp = k.end()
         k = Baker(); k.cone(0f, 1.3f, 0f, 0.35f, 0.5f, 0xffd24a, 4); k.cone(0f, 0.9f, 0f, 0.35f, 0.5f, 0xffd24a, 4, rx = PIf); pickup = k.end()
         k = Baker(); k.cyl(0f, 8f, 0f, 0.25f, 16f, 0xcdf3ff, 8); bolt = k.end()
+        k = Baker(); k.cone(0f, 0.16f, 0f, 0.16f, 0.32f, 0x6ae6ff, 4); k.cone(0f, -0.16f, 0f, 0.16f, 0.32f, 0x3aaad0, 4, rx = PIf); gem = k.end()
     }
 }
 
@@ -149,6 +150,7 @@ class SceneRenderer(val g: Game) {
             e.rig.all.forEach { batch.render(it.inst, env) }
             val sh = e.shadow ?: Prop3(Shapes.blob).also { e.shadow = it }; val a = if (e.dead() ) 0f else 0.35f * (1f - clamp(e.y / 4f, 0f, 0.8f)); sh.opacity(max(0.02f, a)); place(sh, e.x, 0f, e.z, e.r * 2.2f, 1f, e.r * 2.2f); if (a > 0f) batch.render(sh.inst, env)
         }
+        for (q in g.gems) { val i = q.inst ?: Prop3(Shapes.gem).also { it.paint(0x6ae6ff); q.inst = it }; if (q.life > 4f || floor(q.t * 8f).toInt() % 2 == 0) { place(i, q.x, q.y + sin(q.t * 5f) * 0.05f, q.z, 1.4f, 1.4f, 1.4f, q.t * 3f); batch.render(i.inst, env) } }
         // projectiles, hazards, trails, decals
         for (s in g.projs) { val i = s.inst ?: Prop3(Shapes.shuriken).also { it.paint(s.color); s.inst = it }; val sc = if (s.big) 2.6f else 1f; place(i, s.x, s.y, s.z, sc, 1f, sc, s.spin); batch.render(i.inst, env) }
         for (h in g.hazards) {

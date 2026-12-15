@@ -39,7 +39,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
 
     init {
         val gen = FreeTypeFontGenerator(Gdx.files.internal("font/Inter-Bold.otf"))
-        val par = FreeTypeFontGenerator.FreeTypeFontParameter().apply { size = 72; flip = true; minFilter = Texture.TextureFilter.Linear; magFilter = Texture.TextureFilter.Linear; characters = FreeTypeFontGenerator.DEFAULT_CHARS + "←→↑↓★☆♪×—·►◄‖⛶" }
+        val par = FreeTypeFontGenerator.FreeTypeFontParameter().apply { size = 72; flip = true; minFilter = Texture.TextureFilter.Linear; magFilter = Texture.TextureFilter.Linear; characters = FreeTypeFontGenerator.DEFAULT_CHARS + "←→↑↓★☆♪×—·►◄‖⛶◆" }
         font = gen.generateFont(par); gen.dispose(); font.setUseIntegerPositions(false)
         val pm = Pixmap(2, 2, Pixmap.Format.RGBA8888); pm.setColor(Color.WHITE); pm.fill(); px = Texture(pm).apply { setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear) }; pm.dispose()
         val c = Pixmap(128, 128, Pixmap.Format.RGBA8888); c.setColor(Color.WHITE); c.fillCircle(64, 64, 62); circ = Texture(c).apply { setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear) }; c.dispose()
@@ -97,13 +97,13 @@ class Hud(val g: Game, val scene: SceneRenderer) {
     fun render(dt: Float, time: Float) {
         ui.clear(); sb.projectionMatrix = cam.combined; sb.begin(); sb.enableBlending()
         if (g.state == "title") {
-            when (g.screen) { "story" -> drawStory(); "help" -> drawHelp(); "settings" -> drawSettings(); "profile" -> drawProfile(); else -> drawTitle() }
+            when (g.screen) { "shop" -> drawShop(); "story" -> drawStory(); "help" -> drawHelp(); "settings" -> drawSettings(); "profile" -> drawProfile(); else -> drawTitle() }
             drawToasts(); sb.end(); return
         }
         drawWeatherAndParticles(dt, time)
         drawGameHud(time)
         when {
-            g.screen == "story" -> drawStory(); g.screen == "perk" -> drawPerks(); g.screen == "settings" -> drawSettings(); g.screen == "help" -> drawHelp(); g.screen == "profile" -> drawProfile()
+            g.screen == "shop" -> drawShop(); g.screen == "story" -> drawStory(); g.screen == "perk" -> drawPerks(); g.screen == "settings" -> drawSettings(); g.screen == "help" -> drawHelp(); g.screen == "profile" -> drawProfile()
             g.paused -> drawPause(); g.state == "over" -> drawOver()
         }
         drawToasts(); sb.end()
@@ -120,6 +120,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
 
     private fun drawPlayerBars(x: Float, y: Float) {
         val p = g.p
+        text("◆ ${g.profile.gems}", x + 232, y + 12, 13f, 0x6ae6ff, -1)
         text("P1", x, y + 10, 12f, 0xaaaaaa, -1); bar(x + 24, y, 200f, 14f, p.hp / p.maxHp, if (p.hp < p.maxHp * 0.3f) 0xff4a4a else g.scarfColor)
         val low = p.lowFlash > 0f && floor(g.time * 14).toInt() % 2 == 0
         text("EN", x, y + 29, 10f, 0xffd24a, -1); bar(x + 24, y + 20, 200f, 9f, p.energy / g.maxEnergy, if (low) 0xff5a4a else if (p.energy < 25f) 0xffa040 else 0xffd24a)
@@ -239,6 +240,19 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         font.data.setScale(size / 72f); font.setColor(((hex shr 16) and 255) / 255f, ((hex shr 8) and 255) / 255f, (hex and 255) / 255f, a)
         layout.setText(font, t, font.color, w, com.badlogic.gdx.utils.Align.left, true); font.draw(sb, layout, x, y)
     }
+    private fun drawShop() {
+        val pr = g.profile; dimAll(0.93f); text("GEM SHOP", CX, 60f, 38f, 0x6ae6ff); text("◆ ${pr.gems}", CX, 96f, 24f, 0xffffff)
+        text("Gems drop from enemies and bosses. Upgrades are permanent.", CX, 120f, 13f, 0x9a96c0)
+        UPGRADES.forEachIndexed { i, u ->
+            val y = 190f + i * 78; val lv = pr.upgrade(u.id); val maxed = lv >= u.max; val cost = u.cost(lv); val can = !maxed && pr.gems >= cost
+            rect(CX - 330, y - 30, 660f, 64f, 0x14102a); frame(CX - 330, y - 30, 660f, 64f, if (maxed) 0xffd24a else 0x4a4470, 2f)
+            text(u.name, CX - 312, y - 6, 20f, 0xffffff, -1); text(u.desc, CX - 312, y + 18, 13f, 0xaaaacc, -1)
+            for (k in 0 until u.max) disc(CX + 30 + k * 18, y + 2, 6f, if (k < lv) 0x6ae6ff else 0x333344)
+            if (maxed) text("MAX", CX + 235, y + 8, 18f, 0xffd24a, 0) else uiBtn(CX + 240, y + 2, 140f, 40f, "◆ $cost", if (can) 0x14504a else 0x1c1830, if (can) 0x6ae6ff else 0x444455, 18f) {
+                if (pr.gems >= u.cost(pr.upgrade(u.id)) && pr.upgrade(u.id) < u.max) { pr.gems -= u.cost(pr.upgrade(u.id)); pr.upg[u.id] = pr.upgrade(u.id) + 1; g.sfx.play("gem"); g.save() } }
+        }
+        uiBtn(CX, 560f, 200f, 38f, "BACK") { g.screen = "profile" }
+    }
     private fun drawStory() {
         val i = g.storyPage.coerceIn(0, STORY.size - 1); val pg = STORY[i]
         dimAll(0.93f); text(HERO_NAME.uppercase(), CX, 46f, 30f, 0xcfc8ff); text(HERO_TITLE, CX, 70f, 15f, 0x9a96c0)
@@ -273,7 +287,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
     }
     private fun drawProfile() {
         val pr = g.profile; dimAll(0.92f); text("PROFILE", 40f, 44f, 34f, 0xcfc8ff, -1); drawRankBar(CX + 130, 44f, 360f); text("STATS", 40f, 82f, 14f, 0xffd77a, -1)
-        listOf("Runs played" to pr.runs, "Enemies defeated" to pr.kills, "Best wave" to pr.bestWave, "Best combo" to pr.maxCombo, "Perfect parries" to pr.parries, "Shadow kills" to pr.stealthKills, "Bosses beaten" to pr.bossKills.values.sum())
+        listOf("Runs played" to pr.runs, "Enemies defeated" to pr.kills, "Best wave" to pr.bestWave, "Best combo" to pr.maxCombo, "Perfect parries" to pr.parries, "Shadow kills" to pr.stealthKills, "Bosses beaten" to pr.bossKills.values.sum(), "Gems" to pr.gems)
             .forEachIndexed { i, (k, v) -> text(k, 40f, 108f + i * 24, 13f, 0xbbbbbb, -1); text("$v", 250f, 108f + i * 24, 13f, 0xffffff, 1) }
         text("SKINS (tap to equip)", 310f, 82f, 14f, 0xffd77a, -1)
         SKINS.forEachIndexed { i, s -> val x = 310f + (i % 2) * 150 + 70; val y = 106f + (i / 2) * 62 + 24; val ok = s.need(pr); val sel = pr.skin == s.id
@@ -286,7 +300,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         text("ACHIEVEMENTS  ${pr.ach.size} / ${ACHS.size}", 40f, 300f, 14f, 0xffd77a, -1)
         ACHS.forEachIndexed { i, a -> val x = 40f + (i % 2) * 430; val y = 328f + (i / 2) * 34; val on = pr.ach.contains(a.id)
             text(if (on) "★" else "☆", x, y, 16f, if (on) 0xffd24a else 0x555555, -1); text(a.name, x + 24, y, 13f, if (on) 0xffffff else 0x888888, -1); text(a.desc, x + 24, y + 14, 10f, if (on) 0xaaaaaa else 0x666666, -1) }
-        uiBtn(CX - 120, 572f, 200f, 34f, "BACK", size = 17f) { g.screen = null; g.save() }; uiBtn(CX + 120, 572f, 200f, 34f, "BACKSTORY", 0x251f40, 0xffd77a, 17f) { g.storyPage = 0; g.screen = "story" }
+        uiBtn(CX - 230, 572f, 180f, 34f, "BACK", size = 17f) { g.screen = null; g.save() }; uiBtn(CX, 572f, 200f, 34f, "GEM SHOP  ◆ ${pr.gems}", 0x143a44, 0x6ae6ff, 16f) { g.screen = "shop" }; uiBtn(CX + 230, 572f, 180f, 34f, "BACKSTORY", 0x251f40, 0xffd77a, 17f) { g.storyPage = 0; g.screen = "story" }
     }
     private fun drawPerks() {
         dimAll(0.85f); text(if (g.mode == "survival") "POWER UP" else "WAVE ${g.wave} CLEARED", CX, 90f, 44f, 0xcfc8ff); text("Choose a perk", CX, 125f, 18f, 0x9a96c0)
@@ -306,7 +320,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         dimAll(0.62f); text("DEFEATED", CX, 150f, 60f, 0xff6a6a)
         text("Score ${g.score}  ·  " + (if (g.mode == "survival") "Survived ${g.surviveT.toInt()}s" else if (g.mode == "rush") "Bosses ${g.bossesDown}" else "Wave ${g.wave}") + "  ·  Defeated ${g.kills}", CX, 205f, 22f)
         val key = g.mode; val b = g.profile.board[key] ?: arrayListOf()
-        run { val rk = RANKS[rankIndex(g.profile.xp)]; if (!g.training) text("+${g.runXp} XP   ·   ${rk.name}", CX, 262f, 15f, rk.color) }
+        run { val rk = RANKS[rankIndex(g.profile.xp)]; if (!g.training) text("+${g.runXp} XP   ·   ${rk.name}   ·   +${g.runGems} ◆", CX, 262f, 15f, rk.color) }
         text(if (g.lastRank == 0) "★ NEW BEST ★" else if (g.lastRank > 0) "Rank #${g.lastRank + 1} on this device" else "", CX, 238f, 18f, 0xffd24a)
         text("TOP SCORES — ${key.uppercase()}", CX, 285f, 13f, 0x9a96c0); b.take(5).forEachIndexed { i, r -> text("${i + 1}.  ${r.s}   (${r.w})   ${r.d}", CX, 312f + i * 22, 15f, if (i == g.lastRank) 0xffd24a else 0xdddddd) }
         uiBtn(CX - 110, 480f, 200f, 44f, "RETRY") { if (g.overT > 0.4f) g.startRun(g.mode) }; uiBtn(CX + 110, 480f, 200f, 44f, "MAIN MENU") { g.goTitle() }

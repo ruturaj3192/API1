@@ -46,4 +46,5 @@ class PropObj(val type: String, val x: Float, val z: Float) { val r = if (type =
 class Pickup(val x: Float, val z: Float, val weapon: String) { var t = 0f; var life = 22f; var inst: Prop3? = null }
 class Trail(val x: Float, val y: Float, val z: Float, val yaw: Float, val stage: Int, val color: Int) { var life = 0.22f; var inst: Prop3? = null }
 class Decal(val x: Float, val z: Float, val color: Int) { var life = 0.45f; var inst: Prop3? = null }
+class Gem(var x: Float, var y: Float, var z: Float, val value: Int) { var vx = 0f; var vy = 0f; var vz = 0f; var life = 18f; var t = 0f; var inst: Prop3? = null }
 class Toast(val text: String) { var life = 3.5f }

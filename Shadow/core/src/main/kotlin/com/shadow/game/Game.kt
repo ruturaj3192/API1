@@ -33,7 +33,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     val p = Player()
     val enemies = ArrayList<Enemy>(); val projs = ArrayList<Proj>(); val hazards = ArrayList<Hazard>(); val props = ArrayList<PropObj>()
     val pickups = ArrayList<Pickup>(); val floaters = ArrayList<Floater>(); val parts = ArrayList<Part>(); val trails = ArrayList<Trail>(); val decals = ArrayList<Decal>()
-    val toasts = ArrayList<Toast>()
+    val toasts = ArrayList<Toast>(); val gems = ArrayList<Gem>(); var runGems = 0
     lateinit var world: MapWorld
     var curMap = "bamboo"
     var camYaw = 0f; var shake = 0f; var hitStop = 0f; var banner = 0f; var bannerText = ""; var darken = 0f; var flash = 0f; var slowT = 0f; var tScale = 1f
@@ -124,7 +124,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         clearWorld(); resetPlayer(); stats.hits = 0; stats.total = 0; stats.last = 0; stats.maxCombo = 0; stats.log.clear()
         if (training) { trainLevel = 1; god = true; inf = true }
         state = "play"; paused = false; score = 0; wave = 0; combo = 0; comboT = 0f; kills = 0; time = 0f; hitStop = 0f; darken = 0f; overT = 0f; slowT = 0f
-        runXp = 0; surviveT = 0f; nextBossT = 90f; bossIdx = 0; perkT = 50f; bossesDown = 0; bossHit = false; curTier = 0; lastRank = -1; tScale = 1f; modNoBlock = false; dailyMod = null
+        runXp = 0; runGems = 0; surviveT = 0f; nextBossT = 90f; bossIdx = 0; perkT = 50f; bossesDown = 0; bossHit = false; curTier = 0; lastRank = -1; tScale = 1f; modNoBlock = false; dailyMod = null
         Rand.seeded = null; camYaw = 0f; ctl.clearAll()
         if (m == "daily") {
             Rand.seeded = java.util.Random(dailyNum().toLong()); dailyMod = DAILY_MODS[dailyNum() % DAILY_MODS.size]
@@ -159,7 +159,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     }
     private fun resetPlayer() {
         p.apply {
-            alive = true; x = 0f; z = 6f; y = 0f; vx = 0f; vz = 0f; vy = 0f; face = PIf; hp = 100f; maxHp = 100f; st = "idle"; atkT = 0f; stage = 0; comboWin = 0f; buf = 0f
+            alive = true; x = 0f; z = 6f; y = 0f; vx = 0f; vz = 0f; vy = 0f; face = PIf; maxHp = 100f + 10f * profile.upgrade("body"); hp = maxHp; st = "idle"; atkT = 0f; stage = 0; comboWin = 0f; buf = 0f
             dashT = 0f; dashCd = 0f; inv = 0f; block = false; hurtT = 0f; ammo = 5; ammoT = 0f; starCd = 0f; meter = 0f; ground = true; specT = 0f; t = 0f; fade = 0f
             energy = 100f; energyDelay = 0f; lowFlash = 0f; sneak = false; slowT = 0f; sp = null; perks.clear(); weapon = "katana"; r = 0.5f; skillT = 0f
             for (k in listOf("rise", "sweep", "step", "cres")) spCd[k] = 0f
@@ -167,7 +167,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         rebuildPlayerLook()
     }
     private fun clearWorld() {
-        enemies.clear(); projs.clear(); hazards.clear(); props.clear(); pickups.clear(); floaters.clear(); parts.clear(); trails.clear(); decals.clear(); spawnQ.clear()
+        enemies.clear(); projs.clear(); hazards.clear(); props.clear(); pickups.clear(); gems.clear(); floaters.clear(); parts.clear(); trails.clear(); decals.clear(); spawnQ.clear()
     }
 
     // ----- perks -----
@@ -191,7 +191,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (wave > profile.bestWave) { profile.bestWave = wave; save() }
         if (wave >= 5) { unlock("wave5"); profile.mapWave5.add(curMap); if (MAP_ORDER.all { profile.mapWave5.contains(it) }) unlock("maps") }
         if (wave >= 10) unlock("wave10"); if (wave >= 20) unlock("wave20")
-        if (wave > 1) addXp(20 + 5 * wave)                                         // cleared the previous wave
+        if (wave > 1) { addXp(20 + 5 * wave); if (!training) { val b = 5 + wave / 2; profile.gems += b; runGems += b; floater(p.x, 3f, p.z, "+$b ◆", 0x6ae6ff, 18f) } }      // cleared the previous wave
         spawnQ.clear()
         if (mode == "rush") {
             val bi = wave - 1; val t = BOSS_ORDER[bi % BOSS_ORDER.size]; curTier = bi / BOSS_ORDER.size
@@ -285,7 +285,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (e.T.guard && e.st == "walk" && dmg < 2f && -(dx * sin(e.face) + dz * cos(e.face)) > 0.3f) {      // Iron Samurai guards light frontal hits
             sfx.play("block"); spark(e.x, e.y + 1.6f, e.z, 0xcccccc); e.vx = dx * 1.5f; e.vz = dz * 1.5f; floater(e.x, e.y + 3.2f * e.T.scale, e.z, "GUARD", 0x99aabb); return
         }
-        dmg *= 1 + 0.3f * pk("might"); if (mode == "daily" && dailyMod?.id == "glass") dmg *= 2f; if (e.expose > 0f) dmg *= 1.6f
+        dmg *= (1 + 0.3f * pk("might")) * (1 + 0.05f * profile.upgrade("edge")); if (mode == "daily" && dailyMod?.id == "glass") dmg *= 2f; if (e.expose > 0f) dmg *= 1.6f
         var stealthKill = false
         if (e.unaware) {
             e.unaware = false
@@ -308,6 +308,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         e.st = "dead"; e.t = 0f; e.vx = dx * 6f; e.vz = dz * 6f; e.vy = 5f; e.ground = false; e.ab = null
         burst(e.x, e.y + 1.2f, e.z, 0xd43b3b, 24, 7f, 2f)
         val pts = e.T.pts + combo * 10; score += pts; kills++; profile.kills++; unlock("first")
+        if (!training && e.type != "dummy") dropGems(e.x, e.z, ((if (e.T.boss) 25 + 10 * e.tier else when (e.type) { "brute" -> 4; "fast" -> 2; else -> 1 }) * (1 + 0.2f * profile.upgrade("luck"))).toInt().coerceAtLeast(1))
         addXp(if (e.T.boss) 200 + 100 * e.tier else when (e.type) { "brute" -> 30; "fast" -> 15; else -> 10 })
         floater(e.x, e.y + 3f * e.T.scale, e.z, "+$pts", 0xffd77a, 18f)
         sfx.play("heavy"); buzz(if (e.T.boss) 140 else 25); shake = if (e.T.boss) 20f else 8f; hitStop = if (e.T.boss) 0.25f else 0.08f
@@ -356,7 +357,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     }
 
     // ----- energy: every move costs some, it refills when you stop spending -----
-    val maxEnergy get() = 100f + 25f * pk("energy")
+    val maxEnergy get() = 100f + 25f * pk("energy") + 10f * profile.upgrade("breath")
     private fun spend(n: Float): Boolean {
         if (training && inf) return true
         if (p.energy < n) { if (p.lowFlash <= 0f) { floater(p.x, 3.1f, p.z, "NO ENERGY", 0xff8a6a, 16f); sfx.play("warn") }; p.lowFlash = 0.6f; return false }
@@ -384,7 +385,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         time += dt
         if (state == "over") overT += dt
         if (state == "play") { updatePlayer(dt) } else { p.t += dt; p.vx *= 0.9f; p.vz *= 0.9f; p.x += p.vx * dt; p.z += p.vz * dt; p.vy -= 28 * dt; p.y = max(0f, p.y + p.vy * dt); p.fade = min(0.5f, p.t * 0.2f) }
-        runPending(dt); if (mode == "tutorial") updateTutorial(dt); updateSpawning(dt); updateEnemies(dt); updatePickups(dt)
+        updateGems(dt); runPending(dt); if (mode == "tutorial") updateTutorial(dt); updateSpawning(dt); updateEnemies(dt); updatePickups(dt)
         enemies.removeAll { it.dead && it.fade > 1f }
         // projectiles
         val pit = projs.iterator()
@@ -710,6 +711,28 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             if (d > 0.001f && d < min) { val k = (min - d) / 2 / d; a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k }
         }
         for (e in all) { clampArena(e, if (e is Enemy) ARENA + 2.5f else ARENA); if (!(e is Enemy && e.T.flying && e.y > 1.5f)) resolveCollide(e) }
+    }
+
+    // ----- gems -----
+    /** Drops [total] gems worth in up to 6 pieces; they pop out, then fly to you when you get close. */
+    fun dropGems(x: Float, z: Float, total: Int) {
+        val n = min(total, 6); var left = total
+        for (i in 0 until n) {
+            val v = if (i == n - 1) left else max(1, total / n); left -= v
+            val a = rnd(0f, TAU); val s = rnd(1.5f, 3.5f); gems.add(Gem(x, 0.6f, z, v).also { it.vx = cos(a) * s; it.vz = sin(a) * s; it.vy = rnd(4f, 6.5f) })
+        }
+    }
+    private fun updateGems(dt: Float) {
+        val it = gems.iterator()
+        while (it.hasNext()) {
+            val q = it.next(); q.t += dt; q.life -= dt
+            val d = hyp(p.x - q.x, p.z - q.z)
+            if (p.alive && state == "play" && d < 4.5f) { val sp = 6f + (4.5f - d) * 4f; q.vx += (p.x - q.x) / max(d, 0.1f) * sp * dt * 6f; q.vz += (p.z - q.z) / max(d, 0.1f) * sp * dt * 6f; q.vy += (p.y + 0.9f - q.y) * dt * 6f }
+            else { q.vy -= 22f * dt; if (q.y <= 0.35f) { q.y = 0.35f; q.vy = if (q.vy < -2f) -q.vy * 0.4f else 0f; q.vx *= 0.8f; q.vz *= 0.8f } }
+            q.vx *= 0.96f; q.vz *= 0.96f; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt
+            if (p.alive && d < 0.95f && state == "play") { profile.gems += q.value; runGems += q.value; sfx.play("gem"); burst(q.x, q.y, q.z, 0x6ae6ff, 6, 3f, 1f); it.remove(); continue }
+            if (q.life <= 0f) it.remove()
+        }
     }
 
     // ----- tutorial -----

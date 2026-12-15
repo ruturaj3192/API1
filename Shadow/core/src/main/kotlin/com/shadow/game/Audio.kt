@@ -26,6 +26,7 @@ class Sfx {
         "star" to listOf(noise(0.12f, 5000f, 2500f, 0.12f, Filt.BAND, 4f), tone(1800f, 0.06f, Wave.SQUARE, 0.02f, -800f)),
         "jump" to listOf(tone(280f, 0.12f, Wave.SINE, 0.07f, 260f), noise(0.08f, 800f, 1600f, 0.06f)),
         "land" to listOf(noise(0.08f, 500f, 120f, 0.2f, Filt.LOW)),
+        "gem" to listOf(tone(1760f, 0.12f, Wave.TRI, 0.08f), tone(2349f, 0.22f, Wave.TRI, 0.08f, 0f, 0.06f)),
         "warn" to listOf(tone(1300f, 0.05f, Wave.SQUARE, 0.035f)),
         "special" to listOf(tone(70f, 1.0f, Wave.SAW, 0.14f, 500f), tone(2000f, 0.8f, Wave.TRI, 0.06f, -1500f), noise(0.9f, 300f, 5000f, 0.25f)),
         "wave" to listOf(tone(392f, 0.28f, Wave.TRI, 0.08f), tone(523f, 0.28f, Wave.TRI, 0.08f, 0f, 0.12f), tone(784f, 0.28f, Wave.TRI, 0.08f, 0f, 0.24f)),

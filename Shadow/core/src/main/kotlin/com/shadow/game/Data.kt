@@ -64,6 +64,13 @@ val ACHS = listOf(
 
 class ScoreRow(val s: Int, val w: String, val d: String)
 
+/** Permanent upgrades bought with gems in the Gem Shop. */
+class Upgrade(val id: String, val name: String, val desc: String, val max: Int = 5) { fun cost(level: Int) = 50 * (level + 1) }
+val UPGRADES = listOf(
+    Upgrade("body", "Iron Body", "+10 max HP at the start of every run"), Upgrade("breath", "Deep Breath", "+10 max energy"),
+    Upgrade("edge", "Sharp Edge", "+5% damage with every attack"), Upgrade("luck", "Lucky Charm", "+20% gems from enemies"),
+)
+
 /** Ninja ranks: earned with XP from kills, waves, bosses and stealth. */
 class Rank(val name: String, val xp: Int, val color: Int, val stripes: Int)
 val RANKS = listOf(
@@ -74,11 +81,12 @@ fun rankIndex(xp: Int): Int { var r = 0; for ((i, k) in RANKS.withIndex()) if (x
 
 /** Lifetime progress. Saved in the app's private preferences. */
 class Profile {
-    var tutorialDone = false; var tutorialOffered = false; var storySeen = false; var xp = 0; var bestWave = 0; var kills = 0; var parries = 0; var maxCombo = 0; var stealthKills = 0; var runs = 0; var skin = "shadow"
+    var gems = 0; val upg = HashMap<String, Int>(); var tutorialDone = false; var tutorialOffered = false; var storySeen = false; var xp = 0; var bestWave = 0; var kills = 0; var parries = 0; var maxCombo = 0; var stealthKills = 0; var runs = 0; var skin = "shadow"
     val bossKills = HashMap<String, Int>(); val ach = HashSet<String>(); val mapWave5 = HashSet<String>()
     val board = HashMap<String, ArrayList<ScoreRow>>()
 
     fun load(p: Preferences) {
+        gems = p.getInteger("gems"); p.getString("upg", "").split(",").filter { it.contains(":") }.forEach { val (k, v) = it.split(":"); upg[k] = v.toInt() }
         tutorialDone = p.getBoolean("tutorialDone", false); tutorialOffered = p.getBoolean("tutorialOffered", false); storySeen = p.getBoolean("storySeen", false); xp = p.getInteger("xp"); bestWave = p.getInteger("bestWave"); kills = p.getInteger("kills"); parries = p.getInteger("parries"); maxCombo = p.getInteger("maxCombo")
         stealthKills = p.getInteger("stealthKills"); runs = p.getInteger("runs"); skin = p.getString("skin", "shadow")
         p.getString("bossKills", "").split(",").filter { it.contains(":") }.forEach { val (k, v) = it.split(":"); bossKills[k] = v.toInt() }
@@ -86,12 +94,14 @@ class Profile {
         for (m in listOf("fight", "rush", "survival", "daily")) board[m] = ArrayList(p.getString("board_$m", "").split(";").filter { it.contains("|") }.map { val a = it.split("|"); ScoreRow(a[0].toInt(), a[1], a[2]) })
     }
     fun save(p: Preferences) {
+        p.putInteger("gems", gems); p.putString("upg", upg.entries.joinToString(",") { "${it.key}:${it.value}" })
         p.putBoolean("tutorialDone", tutorialDone); p.putBoolean("tutorialOffered", tutorialOffered); p.putBoolean("storySeen", storySeen); p.putInteger("xp", xp); p.putInteger("bestWave", bestWave); p.putInteger("kills", kills); p.putInteger("parries", parries); p.putInteger("maxCombo", maxCombo)
         p.putInteger("stealthKills", stealthKills); p.putInteger("runs", runs); p.putString("skin", skin)
         p.putString("bossKills", bossKills.entries.joinToString(",") { "${it.key}:${it.value}" }); p.putString("ach", ach.joinToString(",")); p.putString("mapWave5", mapWave5.joinToString(","))
         for ((m, rows) in board) p.putString("board_$m", rows.joinToString(";") { "${it.s}|${it.w}|${it.d}" })
         p.flush()
     }
+    fun upgrade(id: String) = upg[id] ?: 0
     /** Adds a score to a mode's top-5 table and returns its rank (0 = new best), or -1 if it didn't make the table. */
     fun addScore(mode: String, score: Int, w: String): Int {
         val rows = board.getOrPut(mode) { ArrayList() }
