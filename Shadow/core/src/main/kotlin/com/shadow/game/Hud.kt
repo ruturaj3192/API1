@@ -219,6 +219,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         val tn = !g.profile.tutorialDone; uiBtn(CX - 230, 534f, 210f, 30f, if (tn) "► TUTORIAL (start here)" else "TUTORIAL", if (tn) 0x3a3a1f else 0x1c1830, 0xffd77a, size = 14f) { g.startRun("tutorial") }
         uiBtn(CX, 534f, 210f, 30f, "BACKSTORY", 0x1c1830, 0xb9adff, size = 14f) { titleAction("story") }; uiBtn(CX + 230, 534f, 210f, 30f, "HOW TO PLAY", 0x1c1830, size = 14f) { g.screen = "help" }
         val dm = DAILY_MODS[dailyNum() % DAILY_MODS.size]; text("Today's daily: ${dm.name} — ${dm.desc} · map: ${MAPS[MAP_ORDER[dailyNum() % MAP_ORDER.size]]!!.name}", CX, 563f, 12f, 0xd0b0ff)
+        text(BUILD_TAG, ER - 8, EB - 8, 10f, 0x8a86a0, 1)
         val best = g.profile.board["fight"]?.firstOrNull()?.s ?: 0; text(if (best > 0) "Best fight score: $best   ·   Best wave: ${g.profile.bestWave}" else "Pick a mode to begin", CX, 581f, 13f, 0x9a96c0)
     }
     /** Rank name + progress bar to the next rank, centred on x. */
