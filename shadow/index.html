@@ -224,7 +224,7 @@ const firstRun = store.get('shadowSettings') === null;
 const settings = jparse('shadowSettings', { music: 0.55, sfx: 0.9, cam: 1, lefty: false, perf: false, shake: true, haptics: true });
 if (firstRun && coarse) settings.perf = true;                                              // phones start in performance mode
 const buzz = ms => { if (settings.haptics !== false && navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) {} } };
-const profile = jparse('shadowProfile', { bestWave: 0, kills: 0, bossKills: {}, parries: 0, maxCombo: 0, stealthKills: 0, ach: {}, skin: 'shadow', runs: 0, board: {}, dailyBest: {}, gems: 0, upg: {} });
+const profile = jparse('shadowProfile', { bestWave: 0, kills: 0, bossKills: {}, parries: 0, maxCombo: 0, stealthKills: 0, ach: {}, skin: 'shadow', runs: 0, board: {}, dailyBest: {}, gems: 0, upg: {}, xp: 0, tutorialDone: false });
 for (const k of ['fight', 'rush', 'survival', 'daily', 'coop']) profile.board[k] = profile.board[k] || [];
 const saveSettings = () => store.set('shadowSettings', JSON.stringify(settings));
 const saveProfile = () => store.set('shadowProfile', JSON.stringify(profile));
@@ -235,6 +235,7 @@ function applySettings() {
 
 // achievements, skins, leaderboards
 const ACH = [
+  { id: 'tutorial', name: 'Graduate', desc: 'Finish the tutorial' },
   { id: 'first', name: 'First Blood', desc: 'Defeat an enemy' }, { id: 'wave5', name: 'Wave Rider', desc: 'Reach wave 5' },
   { id: 'wave10', name: 'Veteran', desc: 'Reach wave 10' }, { id: 'wave20', name: 'Legend', desc: 'Reach wave 20' },
   { id: 'combo15', name: 'Combo Artist', desc: 'Land a 15-hit combo' }, { id: 'parry10', name: 'Iron Wrists', desc: 'Perfect-parry 10 times' },
@@ -258,6 +259,18 @@ function unlock(id) {
   if (profile.ach[id]) return; profile.ach[id] = Date.now(); saveProfile();
   const a = ACH.find(x => x.id === id); toast('ACHIEVEMENT — ' + a.name); sfx.parry();
 }
+const RANKS = [['Academy Student', 0, '#9a96c0'], ['Genin', 200, '#8fe3a0'], ['Chunin', 700, '#6ad1ff'], ['Special Jonin', 1600, '#7d9bff'], ['Jonin', 3200, '#b08aff'], ['Sensei', 4500, '#d8a0ff'], ['ANBU', 6000, '#ff8a8a'], ['Shadow Blade', 10000, '#ffb84d'], ['Kage', 16000, '#ffd24a'], ['Legendary Shadow', 25000, '#ffffff']];
+const rankIdx = xp => { let r = 0; RANKS.forEach((k, i) => { if (xp >= k[1]) r = i; }); return r; };
+let runXp = 0;
+function addXp(n) {
+  n = Math.round(n); if (n <= 0) return; const before = rankIdx(profile.xp || 0); profile.xp = (profile.xp || 0) + n; runXp += n;
+  const after = rankIdx(profile.xp); if (after > before) { toast('RANK UP — ' + RANKS[after][0].toUpperCase()); sfx.wave && sfx.wave(); flashFx = Math.max(flashFx, 0.6); }
+}
+function drawRankBar(cx, y, w) {
+  const xp = profile.xp || 0, i = rankIdx(xp), cur = RANKS[i], nx = RANKS[i + 1], f = nx ? (xp - cur[1]) / (nx[1] - cur[1]) : 1;
+  text('RANK  ' + cur[0].toUpperCase(), cx, y, 14, cur[2]);
+  bar(cx - w / 2, y + 5, w, 6, f, cur[2]); text(nx ? xp + ' / ' + nx[1] + ' XP  →  ' + nx[0] : xp + ' XP · MAX RANK', cx, y + 22, 10, '#9a96c0');
+}
 function addScore(key, val, extra) {
   const b = profile.board[key]; b.push({ s: val, w: extra, d: new Date().toISOString().slice(0, 10) }); b.sort((x, y) => y.s - x.s); b.length = Math.min(b.length, 5); saveProfile();
   return b.findIndex(r => r.s === val && r.w === extra);
@@ -275,7 +288,7 @@ const KEYMAP = {
   KeyL: 'star', KeyX: 'star', KeyU: 'special', KeyC: 'special', KeyM: 'mute', KeyP: 'pause', Escape: 'pause',
 };
 const KEYMAP2 = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Comma: 'jump', Period: 'attack', Slash: 'dash', Semicolon: 'block', Quote: 'star', Backslash: 'special' };
-const TITLE_KEYS = { Enter: 'fight', Digit1: 'fight', Digit2: 'coop', Digit3: 'rush', Digit4: 'survival', Digit5: 'daily', KeyT: 'training', KeyF: 'profile', KeyO: 'settings', KeyH: 'help', KeyB: 'story' };
+const TITLE_KEYS = { Enter: 'fight', Digit1: 'fight', Digit2: 'coop', Digit3: 'rush', Digit4: 'survival', Digit5: 'daily', KeyT: 'training', KeyF: 'profile', KeyO: 'settings', KeyH: 'help', KeyB: 'story', KeyR: 'tutorial' };
 function act(I, a, down) {
   if (a === 'skill') { if (down && !I.held[a]) { I.skillT = 0.35; I.press.attack = true; } I.held[a] = down; return; }   // touch SKILL = slash + the direction the stick is held
   if (a === 'mute') { if (down && !I.held[a]) toggleMute(); I.held[a] = down; return; }
@@ -731,6 +744,7 @@ for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(new THREE.RingGeometry(0
 // ---------- game state ----------
 let state = 'title', paused = false, screen = null, perkChoices = null, perkThen = null;
 let players = [], player, enemies = [], projs = [], floaters = [], trails = [], props = [], pickups = [], hazards = [];
+let tutorial = false, tutI = 0, tutN = 0, tutDone = false, tutT = 0, tutMoved = 0, tutYaw = 0, tutPX = null;
 let mode = 'fight', coop = false, training = false, trainLevel = 1, god = true, inf = true;
 const stats = { hits: 0, total: 0, last: 0, maxCombo: 0, log: [] };
 let wave = 0, score = 0, combo = 0, comboT = 0, kills = 0, curTier = 0, bossHit = false, bossesDown = 0;
@@ -804,7 +818,7 @@ function applySkin(p) {
 // ---------- flow ----------
 function titleAction(a) {
   if (a === 'fight') newGame('fight'); else if (a === 'coop') newGame('fight', true); else if (a === 'rush') newGame('rush'); else if (a === 'survival') newGame('survival');
-  else if (a === 'daily') newGame('daily'); else if (a === 'training') newGame('training'); else { if (a === 'story') storyPage = 0; screen = a; }
+  else if (a === 'daily') newGame('daily'); else if (a === 'training') newGame('training'); else if (a === 'tutorial') newGame('tutorial'); else { if (a === 'story') storyPage = 0; screen = a; }
 }
 function startIfNeeded() {
   initAudio();
@@ -829,13 +843,13 @@ function gameOver() {
 }
 function resetStats() { stats.hits = 0; stats.total = 0; stats.last = 0; stats.maxCombo = 0; stats.log = []; }
 function newGame(m = 'fight', co = false) {
-  mode = m; training = m === 'training'; coop = !!co && !training;
+  mode = m; tutorial = m === 'tutorial'; training = m === 'training' || tutorial; coop = !!co && !training;
   clearWorld(); screen = null;
   { const mid = m === 'daily' ? MAP_ORDER[dailyNum() % MAP_ORDER.length] : pickMap(); if (mid !== curMap) setMap(mid); }
   while (players.length < (coop ? 2 : 1)) players.push(createPlayer(players.length));
   players.forEach((p, i) => { p.rig.g.visible = i === 0 || coop; });
   for (const p of players) resetPlayer(p);
-  player = players[0]; resetStats(); if (training) { trainLevel = 1; god = true; inf = true; }
+  player = players[0]; resetStats(); if (training) { trainLevel = 1; god = true; inf = !tutorial; } runXp = 0; tutI = 0; tutN = 0; tutDone = false; tutT = 0; tutMoved = 0; tutYaw = 0; tutPX = null;
   state = 'play'; paused = false; score = 0; wave = 0; combo = 0; comboT = 0; kills = 0; time = 0; hitStop = 0; darken = 0; overT = 0; slowT = 0;
   runGems = 0; surviveT = 0; nextBossT = 90; bossIdx = 0; perkT = 50; bossesDown = 0; bossHit = false; curTier = 0; lastRank = -1; tScale = 1; modNoBlock = false; dailyMod = null; dailyRng = null;
   camYaw = 0; for (const I of [in1, in2]) for (const k in I.press) I.press[k] = false;
@@ -845,7 +859,7 @@ function newGame(m = 'fight', co = false) {
     if (dailyMod.id === 'glass') for (const p of players) { p.maxHp = 50; p.hp = 50; }
   }
   if (coop) { players[0].x = -1.6; players[1].x = 1.6; }
-  if (training) { wave = 1; banner = 3; bannerText = 'TRAINING GROUND'; }
+  if (training) { wave = 1; banner = 3; bannerText = tutorial ? 'TUTORIAL' : 'TRAINING GROUND'; if (tutorial) tutEnter(); }
   else if (m === 'survival') { wave = 1; banner = 3; bannerText = 'SURVIVAL'; spawnT = 1; }
   else { nextWave(); if (m === 'daily') { banner = 3.4; bannerText = dailyMod.name + ' — ' + dailyMod.desc; } }
 }
@@ -860,6 +874,39 @@ function togglePause() {
 addEventListener('blur', () => { if (state === 'play' && !paused && !screen) togglePause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play' && !paused && !screen) togglePause(); });
 
+// ---------- tutorial ----------
+const TUT = [
+  { id: 'move', t: 'MOVE', d: 'Move with W A S D or the arrow keys.', dt: 'Drag anywhere on the LEFT side to move.' },
+  { id: 'camera', t: 'CAMERA', d: 'Turn the camera with Q / E (or drag with the mouse).', dt: 'Drag on the empty RIGHT side to turn the camera.' },
+  { id: 'slash', t: 'SLASH', d: 'Press J to strike the dummy. Land 3 hits.', dt: 'Tap SLASH to strike the dummy. Land 3 hits.', n: 3 },
+  { id: 'combo', t: 'COMBO', d: 'Press J three times in a row — the 3rd blow launches them.', dt: 'Tap SLASH three times in a row — the 3rd blow launches them.' },
+  { id: 'dash', t: 'DASH', d: 'Press K to dodge. You are untouchable while dashing — it costs ENERGY (the gold bar).', dt: 'Tap DASH to dodge. You are untouchable while dashing — it costs ENERGY (the gold bar).' },
+  { id: 'star', t: 'SHURIKEN', d: 'Press L to throw a shuriken. They run out, then slowly refill.', dt: 'Tap STAR to throw a shuriken. They run out, then slowly refill.' },
+  { id: 'parry', t: 'PARRY', d: 'The ninja will strike. Press B just as the red ! appears to PARRY and stun it.', dt: 'The ninja will strike. Tap BLOCK just as the red ! appears to PARRY and stun it.' },
+  { id: 'skill', t: 'SKILL', d: 'Hold W and press J for Rising Dragon. (S sweep · A step · D dash.)', dt: 'Hold the stick UP and tap SKILL for Rising Dragon.' },
+  { id: 'shadow', t: 'SHADOW STRIKE', d: 'Your Shadow meter is full. Press U to teleport-slash every enemy.', dt: 'Your Shadow meter is full. Tap SHADOW to teleport-slash every enemy.' },
+];
+function tutClear() { for (const e of enemies) { scene.remove(e.rig.g); e.rig.mats.forEach(m => m.dispose()); } enemies = []; for (const q of projs) scene.remove(q.mesh); projs = []; clearHazards(); }
+function tutEnter() {
+  tutN = 0; tutT = 0; if (tutI >= TUT.length) return; const id = TUT[tutI].id; tutClear();
+  if (['slash', 'combo', 'skill', 'shadow'].includes(id)) trainSpawn('dummy');
+  if (id === 'parry') trainSpawn('grunt');
+  if (id === 'shadow') player.meter = 100;
+}
+function tutAdvance() {
+  tutI++; sfx.parry(); if (tutI >= TUT.length) { tutDone = true; tutClear(); profile.tutorialDone = true; unlock('tutorial'); addXp(100); saveProfile(); return; }
+  tutEnter();
+}
+function tutEvent(id, k = 1) { if (!tutorial || tutDone || state !== 'play') return; const st = TUT[tutI]; if (!st || st.id !== id) return; tutN += k; if (tutN >= (st.n || 1)) tutAdvance(); }
+function tutTick(dt) {
+  if (!tutorial || tutDone || state !== 'play' || paused || screen) return;
+  tutT += dt; const p = player, st = TUT[tutI]; if (!st) return;
+  if (tutPX) { tutMoved += Math.hypot(p.x - tutPX.x, p.z - tutPX.z); tutYaw += Math.abs(angDiff(camYaw, tutPX.yaw)); } tutPX = { x: p.x, z: p.z, yaw: camYaw };
+  if (st.id === 'move' && tutMoved > 6) tutAdvance(); else if (st.id === 'camera' && tutYaw > 1.2) tutAdvance();
+  if (['slash', 'combo', 'skill', 'shadow', 'parry'].includes(st.id) && !enemies.some(e => e.st !== 'dead') && tutT > 0.8) { trainSpawn(st.id === 'parry' ? 'grunt' : 'dummy'); tutT = 0; }
+  if (st.id === 'shadow') p.meter = Math.max(p.meter, 100);
+  if (st.id === 'dash' || st.id === 'star') p.ammo = Math.max(p.ammo, 3);
+}
 // ---------- training ground ----------
 let trainBoss = 0;
 function trainSpawn(type) {
@@ -868,7 +915,7 @@ function trainSpawn(type) {
   spawnEnemy(type, q.x, q.z, true);
 }
 function trainAction(id) {
-  if (!training || state !== 'play' || paused || screen) return;
+  if (!training || tutorial || state !== 'play' || paused || screen) return;
   if (id === 'boss') { const t = BOSS_ORDER[trainBoss++ % BOSS_ORDER.length]; trainSpawn(t); floater(player.x, 3, player.z, TYPES[t].name, '#ffcf3a', 18); }
   else if (['dummy', 'grunt', 'fast', 'brute'].includes(id)) trainSpawn(id);
   else if (id === 'sneaker') { trainSpawn('grunt'); const e = enemies[enemies.length - 1]; e.unaware = true; e.pt = { x: e.x, z: e.z }; e.wait = 99; }
@@ -958,6 +1005,7 @@ function nextWave() {
   for (const p of players) if (!p.alive) { p.alive = true; p.hp = p.maxHp * 0.5; p.st = 'idle'; p.fade = 0; p.rig.g.rotation.x = 0; p.rig.mats.forEach(m => { m.opacity = 1; m.transparent = false; }); burst(p.x, 1, p.z, 0x9fe, 20, 6, 3); floater(p.x, 3, p.z, 'REVIVED', '#9fe', 18); }
   for (const p of players) p.hp = Math.min(p.maxHp, p.hp + 25);
   if (wave > profile.bestWave) { profile.bestWave = wave; saveProfile(); }
+  if (wave > 1 && !training) addXp(wave * 4);
   if (wave > 1 && !training) { const b = 5 + Math.floor(wave / 2); profile.gems += b; runGems += b; floater(player.x, 3, player.z, '+' + b + ' ◆', '#6ae6ff', 18); }
   if (wave >= 5) { unlock('wave5'); if (coop) unlock('coop'); profile.mapWave5 = profile.mapWave5 || {}; profile.mapWave5[curMap] = 1; if (MAP_ORDER.every(k => profile.mapWave5[k])) unlock('maps'); } if (wave >= 10) unlock('wave10'); if (wave >= 20) unlock('wave20');
   spawnQ = [];
@@ -1077,7 +1125,7 @@ function damageEnemy(e, dmg, dx, dz, kb, launch = 0) {
 function killEnemy(e, dx, dz) {
   e.st = 'dead'; e.t = 0; e.vx = dx * 6; e.vz = dz * 6; e.vy = 5; e.ground = false; e.ab = null;
   burst(e.x, e.y + 1.2, e.z, 0xd43b3b, 24, 7, 2);
-  const pts = e.T.pts + combo * 10; score += pts; kills++; profile.kills++; unlock('first');
+  const pts = e.T.pts + combo * 10; score += pts; if (!training && e.type !== 'dummy') addXp(e.T.boss ? 60 + 20 * (e.tier || 0) : Math.max(2, Math.round(e.T.pts / 8))); kills++; profile.kills++; unlock('first');
   floater(e.x, e.y + 3 * e.T.scale, e.z, '+' + pts, '#ffd77a', 18);
   if (!training && e.type !== 'dummy') dropGems(e.x, e.z, Math.max(1, Math.floor((e.T.boss ? 25 + 10 * (e.tier || 0) : { brute: 4, fast: 2 }[e.type] || 1) * (1 + 0.2 * upg('luck')))));
   sfx.heavy(); buzz(e.T.boss ? 140 : 25); shake = e.T.boss ? 20 : 8; hitStop = e.T.boss ? 0.25 : 0.08;
@@ -1104,7 +1152,7 @@ function playerStrike() {
     if (d < W_.reach + e.r && (d < 0.9 || (dx * fx + dz * fz) / d > W_.cone) && Math.abs(e.y - p.y) < 2) { damageEnemy(e, dmg, dx / d, dz / d, kb, launch); hit = true; }
   }
   damageProps(p.x, p.z, W_.reach, fx, fz, W_.cone);
-  if (hit) { st === 3 ? sfx.heavy() : sfx.hit(); hitStop = st === 3 ? 0.1 : 0.05; if (st === 3) fovKick -= 5; shake = Math.max(shake, st === 3 ? 9 : 4); }
+  if (hit) { tutEvent('slash'); if (st === 3) tutEvent('combo'); st === 3 ? sfx.heavy() : sfx.hit(); hitStop = st === 3 ? 0.1 : 0.05; if (st === 3) fovKick -= 5; shake = Math.max(shake, st === 3 ? 9 : 4); }
 }
 function hurtPlayer(dmg, from) {
   const p = player; if (p.inv > 0 || !p.alive) return false;
@@ -1112,7 +1160,7 @@ function hurtPlayer(dmg, from) {
   const front = dx * Math.sin(p.face) + dz * Math.cos(p.face) > 0.2, gl = pk(p, 'guard');
   if (p.block && front) {
     if (p.blockT < 0.2 + 0.08 * gl) {
-      sfx.parry(); buzz([20, 30, 20]); spark(p.x + dx, 1.4, p.z + dz, 0x77ddff); hitStop = 0.1; slowT = Math.max(slowT, 0.35); flashFx = Math.max(flashFx, 0.5); fovKick -= 7; addMeter(20); floater(p.x, 2.6, p.z, 'PARRY!', '#7df', 20); profile.parries++; if (profile.parries >= 10) unlock('parry10');
+      sfx.parry(); buzz([20, 30, 20]); spark(p.x + dx, 1.4, p.z + dz, 0x77ddff); tutEvent('parry'); hitStop = 0.1; slowT = Math.max(slowT, 0.35); flashFx = Math.max(flashFx, 0.5); fovKick -= 7; addMeter(20); floater(p.x, 2.6, p.z, 'PARRY!', '#7df', 20); profile.parries++; if (profile.parries >= 10) unlock('parry10');
       if (from.kind === 'enemy') { from.st = 'hurt'; from.t = 0.9; from.hurtT = 0.9; from.vx = dx * 4; from.vz = dz * 4; from.ab = null; }
       return false;
     }
@@ -1214,7 +1262,7 @@ function startSpecial(p, type) {
   if ((type === 'rise' || type === 'sweep') && !p.ground) return false;
   const tgt = nearestEnemy(p, 10); if (type === 'step' && !tgt) return false;
   if (!spend(p, 25)) return false;
-  p.spCd[type] = d.cd * Math.pow(0.75, pk(p, 'cooldown')); p.sp = { type, t: 0, dur: d.dur, hit: new Set(), done: false, target: tgt }; p.st = 'special'; p.buf = 0; p.atkT = 0;
+  p.spCd[type] = d.cd * Math.pow(0.75, pk(p, 'cooldown')); p.sp = { type, t: 0, dur: d.dur, hit: new Set(), done: false, target: tgt }; p.st = 'special'; tutEvent('skill'); p.buf = 0; p.atkT = 0;
   if (tgt && type !== 'sweep') p.face = Math.atan2(tgt.x - p.x, tgt.z - p.z);
   floater(p.x, 3.1, p.z, d.name, '#cfc8ff', 18); sfx.swing();
   if (type === 'rise') { p.vy = 11; p.ground = false; p.vx = Math.sin(p.face) * 3; p.vz = Math.cos(p.face) * 3; addTrail(p.x, p.y + 1.2, p.z, p.face, 3, 0xffd77a); }
@@ -1276,7 +1324,7 @@ function updatePlayer(dt, p) {
     if (I.press.dash && p.dashCd <= 0 && p.dashT <= 0 && spend(p, 20)) {
       const dl = pk(p, 'dashm'); p.dashT = 0.2; p.dashCd = 0.7 * Math.pow(0.7, dl); p.inv = Math.max(p.inv, 0.28 + 0.06 * dl); p.atkT = 0; p.sp = null; p.st = 'dash';
       if (iv.m > 0.1) { p.dx = iv.x / iv.m; p.dz = iv.z / iv.m; } else { p.dx = Math.sin(p.face); p.dz = Math.cos(p.face); }
-      p.face = Math.atan2(p.dx, p.dz); sfx.dash(); burst(p.x, 0.6, p.z, 0x6a5acd, 8, 3); if (p === players[0]) fovKick += 9;
+      p.face = Math.atan2(p.dx, p.dz); sfx.dash(); burst(p.x, 0.6, p.z, 0x6a5acd, 8, 3); if (p === players[0]) { fovKick += 9; tutEvent('dash'); }
     }
     if (p.dashT > 0) { p.dashT -= dt; p.vx = p.dx * 17; p.vz = p.dz * 17; if (p.dashT <= 0) p.st = 'idle'; }
     else if (p.sp) updateSpecial(dt, p);
@@ -1306,7 +1354,7 @@ function updatePlayer(dt, p) {
           addTrail(p.x, p.y + 1.1, p.z, p.face, p.stage);
         }
         if (I.press.star && p.ammo > 0 && p.starCd <= 0 && spend(p, 8)) {
-          p.ammo--; p.starCd = 0.3; sfx.star();
+          p.ammo--; p.starCd = 0.3; sfx.star(); tutEvent('star');
           const t = nearestEnemy(p, 30); let yaw = p.face;
           if (t) { const a = Math.atan2(t.x - p.x, t.z - p.z); if (Math.abs(angDiff(a, p.face)) < 1.0) yaw = a; }
           p.face = yaw; const m = makeShuriken(0xcfd8ff); m.position.set(p.x + Math.sin(yaw) * 0.6, p.y + 1.3, p.z + Math.cos(yaw) * 0.6); scene.add(m);
@@ -1324,7 +1372,7 @@ function updatePlayer(dt, p) {
   if (p.dashT > 0) burst(p.x, rnd(0.2, 1.8), p.z, 0x7d6bff, 1, 0.5);
 }
 function specialMove(p) {
-  p.meter = 0; p.specT = 0.7; p.inv = 1.0; sfx.special(); darken = 1; flashFx = 1; shake = 18; hitStop = 0.12;
+  tutEvent('shadow'); p.meter = tutorial ? 100 : 0; p.specT = 0.7; p.inv = 1.0; sfx.special(); darken = 1; flashFx = 1; shake = 18; hitStop = 0.12;
   enemies.filter(e => e.st !== 'dead').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).forEach((e, i) => {
     setTimeout(() => {
       if (state !== 'play' || e.st === 'dead' || paused) return;
@@ -1569,7 +1617,7 @@ function spawnGhost(p) {
 }
 function updateGhosts(dt) { for (let i = ghosts.length - 1; i >= 0; i--) { const o = ghosts[i]; o.t -= dt; o.g.scale.setScalar(Math.max(0.01, o.t / 0.28 * 0.1 + 0.9)); if (o.t <= 0) { scene.remove(o.g); ghosts.splice(i, 1); } } }
 function syncVisuals(dt) {
-  updateGhosts(dt); ghostT -= dt;
+  tutTick(dt); updateGhosts(dt); ghostT -= dt;
   if (state === 'play') for (const p of players) if (p.alive && p.st === 'dash' && ghostT <= 0) { spawnGhost(p); ghostT = 0.05; }
   animateMap(time, dt);
   trainDeco.visible = training && state !== 'title'; rangeRing.visible = training && state === 'play'; rangeRing.position.set(players[0].x, 0.06, players[0].z);
@@ -1629,7 +1677,7 @@ function uiSlider(x, y, w, label, val, min, max, fn, fmt) {
 function drawTitle() {
   dimAll(0.5);
   hctx.save(); hctx.shadowColor = '#7d6bff'; hctx.shadowBlur = 30; text('SHADOW', W / 2, 150, 100, '#cfc8ff'); hctx.restore();
-  text('A 3D NINJA FIGHTING GAME', W / 2, 190, 18, '#9a96c0');
+  text('A 3D NINJA FIGHTING GAME', W / 2, 190, 18, '#9a96c0'); drawRankBar(W / 2, 207, 260);
   const items = [
     ['FIGHT', 'fight', '#3a2f78', '#9b8cff', 'Enter'], ['CO-OP  (2 PLAYERS)', 'coop', '#2f4a78', '#7bb0ff', '2'],
     ['BOSS RUSH', 'rush', '#6a2a2a', '#ff8a8a', '3'], ['SURVIVAL', 'survival', '#6a4a1f', '#ffc46a', '4'],
@@ -1644,7 +1692,7 @@ function drawTitle() {
   const sel = settings.map || 'bamboo', mapName = sel === 'random' ? 'Random map' : MAPS[sel].name, twist = sel === 'random' ? 'A different map every run' : MAPS[sel].twist;
   uiBtn(240, 482, 46, 34, '◀', () => cycleMap(-1), { size: 18, bg: '#1c1830' }); uiBtn(660, 482, 46, 34, '▶', () => cycleMap(1), { size: 18, bg: '#1c1830' });
   text('MAP: ' + mapName, W / 2, 481, 19, '#fff'); text(twist + '   (← → to change)', W / 2, 501, 11, '#9a96c0');
-  uiBtn(W / 2 - 120, 534, 210, 30, 'HOW TO PLAY  [H]', () => titleAction('help'), { size: 14, bg: '#1c1830' }); uiBtn(W / 2 + 120, 534, 210, 30, 'BACKSTORY  [B]', () => { storyPage = 0; titleAction('story'); }, { size: 14, bg: '#1c1830', line: '#ffd77a' }); uiBtn(ER - 74, ET + 26, 124, 30, '⛶ FULLSCREEN', () => { wantFS = true; }, { size: 12, bg: '#1c1830' });
+  uiBtn(W / 2 - 230, 534, 200, 30, 'HOW TO PLAY  [H]', () => titleAction('help'), { size: 14, bg: '#1c1830' }); uiBtn(W / 2, 534, 200, 30, profile.tutorialDone ? 'TUTORIAL  [R]' : 'TUTORIAL ★  [R]', () => titleAction('tutorial'), { size: 14, bg: '#1f4a35', line: '#6ad17a' }); uiBtn(W / 2 + 230, 534, 200, 30, 'BACKSTORY  [B]', () => { storyPage = 0; titleAction('story'); }, { size: 14, bg: '#1c1830', line: '#ffd77a' }); uiBtn(ER - 74, ET + 26, 124, 30, '⛶ FULLSCREEN', () => { wantFS = true; }, { size: 12, bg: '#1c1830' });
   text(best ? 'Best fight score: ' + best + '   ·   Best wave: ' + profile.bestWave : 'Pick a mode to begin', W / 2, 581, 13, '#9a96c0');
   if (usingPad) text('🎮 Gamepad connected — press A / X to start a fight', W / 2, 596, 11, '#8fe3a0');
 }
@@ -1655,6 +1703,20 @@ function drawRotate() {
   hctx.fillStyle = '#251f40'; hctx.strokeStyle = '#9b8cff'; hctx.lineWidth = 6; hctx.fillRect(-34, -62, 68, 124); hctx.strokeRect(-34, -62, 68, 124); hctx.fillStyle = '#9b8cff'; hctx.fillRect(-10, 50, 20, 5); hctx.restore();
   text('ROTATE YOUR PHONE', CX, 360, 34, '#cfc8ff'); text('SHADOW plays best in landscape', CX, 395, 18, '#9a96c0');
   uiBtn(CX, 450, 300, 50, 'GO FULLSCREEN', () => { wantFS = true; }, { size: 20 }); uiBtn(CX, 515, 260, 40, 'Play in portrait anyway', () => { allowPortrait = true; }, { size: 15, bg: '#1c1830' });
+}
+function drawTutorial() {
+  if (paused || screen) return;
+  if (tutDone) {
+    hctx.fillStyle = 'rgba(10,8,24,.88)'; hctx.fillRect(W / 2 - 250, 190, 500, 190); hctx.strokeStyle = '#ffd24a'; hctx.lineWidth = 2; hctx.strokeRect(W / 2 - 250, 190, 500, 190);
+    text('TRAINING COMPLETE', W / 2, 238, 32, '#ffd77a'); text('You are ready, Ren. +100 XP', W / 2, 272, 17, '#cfc8ff');
+    uiBtn(W / 2 - 120, 330, 210, 44, 'START FIGHTING', () => newGame('fight'), { bg: '#3a6a3a' }); uiBtn(W / 2 + 120, 330, 210, 44, 'MAIN MENU', goTitle); return;
+  }
+  const st = TUT[tutI]; if (!st) return;
+  const pw = 560, px = W / 2 - pw / 2, py = 54, lines = wrapLines(usingTouch ? st.dt : st.d, pw - 30, 16);
+  hctx.fillStyle = 'rgba(10,8,24,.82)'; hctx.fillRect(px, py, pw, 62 + lines.length * 22); hctx.strokeStyle = '#6ad17a'; hctx.lineWidth = 2; hctx.strokeRect(px, py, pw, 62 + lines.length * 22);
+  text('STEP ' + (tutI + 1) + ' / ' + TUT.length + '  —  ' + st.t + (st.n ? '   ' + tutN + ' / ' + st.n : ''), W / 2, py + 26, 18, '#ffd77a');
+  lines.forEach((ln, k) => text(ln, W / 2, py + 52 + k * 22, 16, '#e6e6f0'));
+  uiBtn(px + pw - 62, py + 62 + lines.length * 22 + 18, 112, 28, 'SKIP STEP', tutAdvance, { size: 12, bg: '#1c1830' });
 }
 function drawTouchHelp() {
   dimAll(0.9); text('TOUCH CONTROLS', W / 2, 60, 36, '#cfc8ff');
@@ -1734,7 +1796,7 @@ function drawShop() {
   uiBtn(W / 2, 560, 200, 38, 'BACK', () => { screen = 'profile'; });
 }
 function drawProfile() {
-  dimAll(0.9); text('PROFILE', W / 2, 44, 34, '#cfc8ff');
+  dimAll(0.9); text('PROFILE', W / 2, 44, 34, '#cfc8ff'); { const i = rankIdx(profile.xp || 0); text(RANKS[i][0].toUpperCase() + '  ·  ' + (profile.xp || 0) + ' XP', W / 2, 66, 14, RANKS[i][2]); }
   text('STATS', 40, 82, 14, '#ffd77a', 'left');
   [['Runs played', profile.runs], ['Enemies defeated', profile.kills], ['Best wave', profile.bestWave], ['Best combo', profile.maxCombo], ['Perfect parries', profile.parries], ['Shadow kills', profile.stealthKills], ['Bosses beaten', Object.values(profile.bossKills).reduce((a, b) => a + b, 0)]]
     .forEach(([k, v], i) => { text(k, 40, 108 + i * 24, 13, '#bbb', 'left'); text('' + v, 250, 108 + i * 24, 13, '#fff', 'right'); });
@@ -1838,12 +1900,13 @@ function drawHUD() {
       hctx.strokeStyle = f >= 1 ? '#9b8cff' : '#555'; hctx.lineWidth = 1; hctx.strokeRect(x, y, 68, 30); text(key + '+J ' + name, x + 34, y + 19, 10, f >= 1 ? '#fff' : '#999');
     });
   }
-  if (training) text('TRAINING GROUND · LEVEL ' + trainLevel, CX, 30 + ET, 18 * hudK, '#8fe3a0');
+  if (tutorial) text('TUTORIAL', CX, 30 + ET, 18 * hudK, '#8fe3a0'); else if (training) text('TRAINING GROUND · LEVEL ' + trainLevel, CX, 30 + ET, 18 * hudK, '#8fe3a0');
   else {
     text(mode === 'rush' ? 'BOSS ' + wave : mode === 'survival' ? 'DANGER ' + wave : 'WAVE ' + wave, CX, 30 + ET, 18 * hudK, '#9a96c0'); text('SCORE ' + score, ER - 12, 30 + ET, 22 * hudK, '#fff', 'right');
     const tm = mode === 'survival' ? surviveT : time; text(MAPS[curMap].name + '  ·  ' + (mode === 'daily' && dailyMod ? dailyMod.name + '  ·  ' : '') + Math.floor(tm / 60) + ':' + String(Math.floor(tm % 60)).padStart(2, '0'), CX, 50 + ET + (hudK - 1) * 12, 12 * hudK, '#777');
   }
-  if (training) {
+  if (tutorial) drawTutorial();
+  if (training && !tutorial) {
     stats.log = stats.log.filter(h => h.t > time - 3); const dps = stats.log.reduce((a, h) => a + h.d, 0) / 3;
     text(`HITS ${stats.hits}   LAST ${stats.last}   DPS ${dps.toFixed(0)}   TOTAL ${stats.total}   BEST COMBO ${stats.maxCombo}`, W / 2, 100, 14, '#cfe', 'center');
     if (!paused && !screen) for (const b of TRAIN_BTNS) {
@@ -1892,7 +1955,7 @@ function drawHUD() {
     text('Score ' + score + '   ·   ' + (mode === 'survival' ? 'Survived ' + Math.floor(surviveT) + 's' : mode === 'rush' ? 'Bosses ' + bossesDown : 'Wave ' + wave) + '   ·   Defeated ' + kills, W / 2, 205, 22);
     const key = mode === 'fight' ? (coop ? 'coop' : 'fight') : mode, b = profile.board[key] || [];
     text(lastRank === 0 ? '★ NEW BEST ★' : lastRank > 0 ? 'Rank #' + (lastRank + 1) + ' on this device' : '', W / 2, 238, 18, '#ffd24a');
-    text('+' + runGems + ' ◆ gems this run', W / 2, 262, 15, '#6ae6ff');
+    text('+' + runGems + ' ◆ gems   ·   +' + runXp + ' XP   ·   ' + RANKS[rankIdx(profile.xp || 0)][0], W / 2, 262, 15, '#6ae6ff');
     text('TOP SCORES — ' + key.toUpperCase(), W / 2, 285, 13, '#9a96c0'); b.slice(0, 5).forEach((r, i) => text(`${i + 1}.  ${r.s}   (${r.w})   ${r.d}`, W / 2, 312 + i * 22, 15, i === lastRank ? '#ffd24a' : '#ddd'));
     uiBtn(W / 2 - 110, 480, 200, 44, 'RETRY', () => { if (overT > 0.4) newGame(mode, coop); }); uiBtn(W / 2 + 110, 480, 200, 44, 'MAIN MENU', goTitle);
     text(usingTouch ? 'tap anywhere to retry' : 'press any key to retry', W / 2, 530, 13, '#888');
