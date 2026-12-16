@@ -56,6 +56,8 @@ class Prop3(val model: Model) {
     fun tint(r: Float, g: Float, b: Float) { emis.color.set(r, g, b, 1f) }
     /** Colours a plain white shape (hazard circles, shuriken, ...). */
     fun paint(hex: Int) { diff.color.set(colorOf(hex)); emis.color.set(colorOf(hex)).mul(0.6f); emis.color.a = 1f }
+    /** Glowing (additive) blending for slashes and sparks. */
+    fun additive() { blend.sourceFunction = GL20.GL_SRC_ALPHA; blend.destFunction = GL20.GL_ONE }
     fun opacity(a: Float) {
         if (a >= 0.99f) { if (blended) { inst.materials.forEach { it.remove(BlendingAttribute.Type) }; blended = false } }
         else { blend.opacity = a; if (!blended) { inst.materials.forEach { it.set(blend) }; blended = true } }
@@ -115,6 +117,12 @@ class Rig(val look: Look) {
         out.set(parent).translate(x, y, z); if (rx != 0f) out.rotateRad(1f, 0f, 0f, rx); if (ry != 0f) out.rotateRad(0f, 1f, 0f, ry); if (rz != 0f) out.rotateRad(0f, 0f, 1f, rz); return out
     }
 
+    private val bp = com.badlogic.gdx.math.Vector3()
+    /** World-space hilt (index 0) and tip (index 1) of the blade, for the sword-swing ribbon. */
+    fun bladePoints(out: FloatArray) {
+        bp.set(0f, -0.75f, 0f).mul(armR.inst.transform); out[0] = bp.x; out[1] = bp.y; out[2] = bp.z
+        bp.set(0f, -0.75f - 1.05f * bladeLen, 0f).mul(armR.inst.transform); out[3] = bp.x; out[4] = bp.y; out[5] = bp.z
+    }
     fun setTint(r: Float, g: Float, b: Float) { for (p in all) if (p !== blade) p.tint(r, g, b) }
     fun setOpacity(a: Float) { for (p in all) p.opacity(a) }
 

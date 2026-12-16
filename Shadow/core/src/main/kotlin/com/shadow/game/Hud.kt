@@ -70,7 +70,9 @@ class Hud(val g: Game, val scene: SceneRenderer) {
     fun text(t: String, x: Float, y: Float, size: Float, hex: Int = 0xffffff, align: Int = 0, a: Float = 1f) {
         val s = size / 72f; font.data.setScale(s); font.setColor(((hex shr 16) and 255) / 255f, ((hex shr 8) and 255) / 255f, (hex and 255) / 255f, a)
         layout.setText(font, t); val w = layout.width
-        font.draw(sb, layout, if (align < 0) x else if (align == 0) x - w / 2 else x - w, y - font.capHeight * 1.0f)
+        val tx = if (align < 0) x else if (align == 0) x - w / 2 else x - w; val ty = y - font.capHeight * 1.0f
+        val o = maxOf(1f, size / 22f); font.setColor(0f, 0f, 0f, a * 0.55f); font.draw(sb, t, tx + o, ty - o)        // soft drop shadow keeps text readable on snow and sky
+        font.setColor(((hex shr 16) and 255) / 255f, ((hex shr 8) and 255) / 255f, (hex and 255) / 255f, a); font.draw(sb, t, tx, ty)
     }
     /** A line of a given thickness (design units). */
     fun line(x1: Float, y1: Float, x2: Float, y2: Float, w: Float, hex: Int, a: Float) {
@@ -108,7 +110,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
     fun render(dt: Float, time: Float) {
         ui.clear(); sb.projectionMatrix = cam.combined; sb.begin(); sb.enableBlending()
         if (g.state == "title") {
-            when (g.screen) { "shop" -> drawShop(); "story" -> drawStory(); "help" -> drawHelp(); "settings" -> drawSettings(); "profile" -> drawProfile(); else -> drawTitle() }
+            when (g.screen) { "shop" -> drawShop(); "story" -> drawStory(); "help" -> drawHelp(); "settings" -> drawSettings(); "profile" -> drawProfile(); else -> drawTitle(time) }
             drawToasts(); sb.end(); return
         }
         drawWorldFx(time)
@@ -156,7 +158,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         // combo callouts
         if (g.combo >= 5 && g.state == "play") {
             val tier = when { g.combo >= 40 -> "LEGENDARY" to 0xffffff; g.combo >= 25 -> "UNREAL" to 0xff6af0; g.combo >= 15 -> "AWESOME" to 0xffd24a; g.combo >= 10 -> "GREAT" to 0x6ae6ff; else -> "NICE" to 0x8fe3a0 }
-            val s = 1f + 0.45f * g.comboPulse; text(tier.first, ER - 14 - 52f * hudK, (if (g.training) 32f else 62f) * hudK + ET + 4f, 18f * hudK * s, tier.second, 1)
+            val s = 1f + 0.45f * g.comboPulse; text(tier.first + "!", CX, 150f + ET, 26f * hudK * s, tier.second, 0, clamp(g.comboPulse * 2f + 0.55f, 0f, 1f))      // centred like the web version, clear of the hit counter
         }
     }
     private inline fun additiveFree(block: () -> Unit) = block()
@@ -202,9 +204,9 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         if (g.mode == "tutorial") text("TUTORIAL  ${minOf(g.tutStep + 1, TUT_STEPS.size)} / ${TUT_STEPS.size}", CX, 30 + ET, 18f * hudK, 0xffd77a)
         else if (g.training) text("TRAINING GROUND · LEVEL ${g.trainLevel}", CX, 30 + ET, 18f * hudK, 0x8fe3a0)
         else {
-            text(if (g.mode == "rush") "BOSS ${g.wave}" else if (g.mode == "survival") "DANGER ${g.wave}" else "WAVE ${g.wave}", CX, 30 + ET, 18f * hudK, 0x9a96c0); text("SCORE ${g.score}", ER - 12, 30 + ET, 22f * hudK, 0xffffff, 1)
+            text(if (g.mode == "rush") "BOSS ${g.wave}" else if (g.mode == "survival") "DANGER ${g.wave}" else "WAVE ${g.wave}", CX, 30 + ET, 18f * hudK, 0xe0dcff); text("SCORE ${g.score}", ER - 12, 30 + ET, 22f * hudK, 0xffffff, 1)
             val tm = if (g.mode == "survival") g.surviveT else g.time
-            text(MAPS[g.curMap]!!.name + "  ·  " + (if (g.mode == "daily" && g.dailyMod != null) g.dailyMod!!.name + "  ·  " else "") + (tm / 60).toInt() + ":" + (tm % 60).toInt().toString().padStart(2, '0'), CX, 50 + ET + (hudK - 1) * 12, 12f * hudK, 0x777777)
+            text(MAPS[g.curMap]!!.name + "  ·  " + (if (g.mode == "daily" && g.dailyMod != null) g.dailyMod!!.name + "  ·  " else "") + (tm / 60).toInt() + ":" + (tm % 60).toInt().toString().padStart(2, '0'), CX, 50 + ET + (hudK - 1) * 12, 12f * hudK, 0xc8c8d8)
         }
         if (g.combo > 1) text("${g.combo} HIT", ER - 12, (if (g.training) 30f else 30f + 30f * hudK) + ET, (22 + min(g.combo, 10)) * hudK, 0xffd77a, 1)
         val boss = g.enemies.firstOrNull { it.T.boss && !it.dead }
@@ -259,8 +261,14 @@ class Hud(val g: Game, val scene: SceneRenderer) {
     private fun drawToasts() { g.toasts.forEachIndexed { i, t -> val a = min(1f, t.life * 2); val y = 104f + i * 34; rect(CX - 190, y - 20, 380f, 28f, 0x2a2250, a); frame(CX - 190, y - 20, 380f, 28f, 0xffd24a, 2f, a); text(t.text, CX, y, 15f, 0xffd77a, 0, a) } }
 
     // ----- menus -----
-    private fun drawTitle() {
-        dimAll(0.5f); text("SHADOW", CX, 150f, 100f, 0xcfc8ff); text("A 3D NINJA FIGHTING GAME", CX, 190f, 18f, 0x9a96c0); drawRankBar(CX, 222f, 300f)
+    private fun drawTitle(time: Float) {
+        // vignette: darker top and bottom, clear middle, so the orbiting arena shows through behind the menu
+        val bands = 48; val bh = (EB - ET) * 0.3f / bands
+        for (i in 0 until bands) { val a = 0.62f * (1f - i / bands.toFloat()) * (1f - i / bands.toFloat()); rect(EL, ET + i * bh, ER - EL, bh, 0x05040f, a); rect(EL, EB - (i + 1) * bh, ER - EL, bh, 0x05040f, a) }
+        dimAll(0.22f)
+        val pulse = 0.5f + 0.5f * kotlin.math.sin(time * 1.6f)
+        for (i in 2 downTo 1) disc(CX, 118f, 150f + i * 90f, 0x7d6bff, 0.035f + 0.03f * pulse)      // soft glow behind the title
+        text("SHADOW", CX, 150f, 100f, 0xe4deff); text("A 3D NINJA FIGHTING GAME", CX, 190f, 18f, 0x9a96c0); drawRankBar(CX, 222f, 300f)
         val items = listOf(Triple("FIGHT", "fight", 0x3a2f78 to 0x9b8cff), Triple("TRAINING GROUND", "training", 0x1f4a35 to 0x6ad17a), Triple("BOSS RUSH", "rush", 0x6a2a2a to 0xff8a8a), Triple("SURVIVAL", "survival", 0x6a4a1f to 0xffc46a),
             Triple("DAILY CHALLENGE", "daily", 0x4a3a78 to 0xd0b0ff), Triple("PROFILE", "profile", 0x2a2a40 to 0x9a96c0), Triple("SETTINGS", "settings", 0x2a2a40 to 0x9a96c0))
         items.forEachIndexed { i, (label, id, cols) ->

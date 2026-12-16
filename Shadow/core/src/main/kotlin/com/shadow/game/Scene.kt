@@ -62,7 +62,7 @@ class SceneRenderer(val g: Game) {
         val d = g.world.def; appliedMap = d.id
         val amb = colorOf(d.ambient); env.set(ColorAttribute(ColorAttribute.AmbientLight, amb.r * 0.55f, amb.g * 0.55f, amb.b * 0.55f, 1f))
         val sun = colorOf(d.sun); env.set(ColorAttribute(ColorAttribute.Fog, colorOf(d.horizon)))
-        env = Environment(); env.set(ColorAttribute(ColorAttribute.AmbientLight, amb.r * 0.55f, amb.g * 0.55f, amb.b * 0.55f, 1f)); env.set(ColorAttribute(ColorAttribute.Fog, colorOf(d.horizon))); env.add(DirectionalLight().set(sun.r * 1.1f, sun.g * 1.1f, sun.b * 1.1f, d.sunDir.x, d.sunDir.y, d.sunDir.z))
+        env = Environment(); env.set(ColorAttribute(ColorAttribute.AmbientLight, amb.r * 0.34f, amb.g * 0.34f, amb.b * 0.34f, 1f)); env.set(ColorAttribute(ColorAttribute.Fog, colorOf(d.horizon))); env.add(DirectionalLight().set(sun.r * 0.95f, sun.g * 0.95f, sun.b * 0.95f, d.sunDir.x, d.sunDir.y, d.sunDir.z))
         env.add(DirectionalLight().set(amb.r * 0.25f, amb.g * 0.25f, amb.b * 0.25f, -d.sunDir.x, 0.2f, -d.sunDir.z))
         cam.far = d.far
     }
@@ -75,7 +75,7 @@ class SceneRenderer(val g: Game) {
         val ty = p.y * 0.5f + 1.5f
         // frame the nearest enemy gently
         if (g.state == "play" && !g.paused) g.nearestEnemy(16f)?.let { g.camYaw += angDiff(atan2(p.x - it.x, p.z - it.z), g.camYaw) * min(1f, dt * 1.4f * (if (g.ctl.camDrag) 0f else 1f)) }
-        val cp = camPitch; val cd = camDist
+        val title = g.state == "title"; val cp = if (title) 0.3f else camPitch; val cd = if (title) camDist * 1.8f else camDist      // title: wide, low orbit so no prop fills the screen
         val dx = sin(g.camYaw) * cos(cp) * cd; val dy = sin(cp) * cd + 0.6f; val dz = cos(g.camYaw) * cos(cp) * cd
         val k = 1f - kotlin.math.exp(-min(dt, 0.05f) * 9f)
         cam.position.x += (p.x + dx - cam.position.x) * k; cam.position.y += (ty + dy - cam.position.y) * k; cam.position.z += (p.z + dz - cam.position.z) * k
@@ -168,10 +168,35 @@ class SceneRenderer(val g: Game) {
             batch.render(i.inst, env)
             if (h.fired && h.kind == "bolt" && h.t < h.warn + 0.25f) { val b = Prop3(Shapes.bolt); b.paint(0xcdf3ff); place(b, h.x, 0f, h.z); batch.render(b.inst, env) }
         }
-        for (t in g.trails) { val i = t.inst ?: Prop3(Shapes.ring).also { it.paint(t.color); t.inst = it }; val k = t.life / 0.22f; i.opacity(clamp(0.8f * k, 0.02f, 0.8f)); val sc = (if (t.stage == 3) 3f else 2.4f) * (1f + (1f - k) * 0.25f)
+        for (t in g.trails) { val i = t.inst ?: Prop3(Shapes.ring).also { it.paint(t.color); it.additive(); t.inst = it }; val k = t.life / 0.22f; i.opacity(clamp(0.8f * k, 0.02f, 0.8f)); val sc = (if (t.stage == 3) 3f else 2.4f) * (1f + (1f - k) * 0.25f)
             i.inst.transform.idt().translate(t.x, t.y, t.z).rotateRad(0f, 1f, 0f, t.yaw).rotateRad(0f, 0f, 1f, if (t.stage == 2) 0.7f else if (t.stage == 1) -0.5f else 0f).scale(sc, 1f, sc); batch.render(i.inst, env) }
-        for (dc in g.decals) { val i = dc.inst ?: Prop3(Shapes.ring).also { it.paint(dc.color); dc.inst = it }; val k = 1f - dc.life / 0.45f; i.opacity(clamp(0.8f * (1f - k), 0.02f, 0.8f)); place(i, dc.x, 0f, dc.z, 0.6f + k * 1.6f, 1f, 0.6f + k * 1.6f); batch.render(i.inst, env) }
+        for (dc in g.decals) { val i = dc.inst ?: Prop3(Shapes.ring).also { it.paint(dc.color); it.additive(); dc.inst = it }; val k = 1f - dc.life / 0.45f; i.opacity(clamp(0.8f * (1f - k), 0.02f, 0.8f)); place(i, dc.x, 0f, dc.z, 0.6f + k * 1.6f, 1f, 0.6f + k * 1.6f); batch.render(i.inst, env) }
         batch.end()
+        drawSwordRibbon(dt)
+    }
+    // glowing streak behind the blade while the player swings (like the web version's ribbon)
+    private fun tri(x1: Float, y1: Float, z1: Float, c1: Color, x2: Float, y2: Float, z2: Float, c2: Color, x3: Float, y3: Float, z3: Float, c3: Color) {
+        val r = sr.renderer; r.color(c1); r.vertex(x1, y1, z1); r.color(c2); r.vertex(x2, y2, z2); r.color(c3); r.vertex(x3, y3, z3)
+    }
+    private val rib = ArrayList<FloatArray>(); private val rp = FloatArray(6)
+    private fun drawSwordRibbon(dt: Float) {
+        val p = g.p
+        if (dt > 0f) {
+            if (p.st == "attack" || p.st == "special") { p.rig.bladePoints(rp); rib.add(0, floatArrayOf(rp[0], rp[1], rp[2], rp[3], rp[4], rp[5], 1f)) }
+            for (h in rib) h[6] -= dt * 5f
+            while (rib.isNotEmpty() && rib[rib.size - 1][6] <= 0f) rib.removeAt(rib.size - 1)
+            while (rib.size > 14) rib.removeAt(rib.size - 1)
+        }
+        if (rib.size < 2) return
+        val c = colorOf(p.rig.look.scarf)
+        Gdx.gl.glEnable(GL20.GL_BLEND); Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE); Gdx.gl.glDepthMask(false)
+        sr.projectionMatrix = cam.combined; sr.begin(ShapeRenderer.ShapeType.Filled)
+        for (i in 0 until rib.size - 1) {
+            val a = rib[i]; val b = rib[i + 1]; val fa = Color(c.r + 0.25f, c.g + 0.25f, c.b + 0.25f, a[6].coerceIn(0f, 1f) * 0.9f); val fb = Color(c.r, c.g, c.b, b[6].coerceIn(0f, 1f) * 0.9f)
+            tri(a[0], a[1], a[2], fa, a[3], a[4], a[5], fa, b[0], b[1], b[2], fb)
+            tri(a[3], a[4], a[5], fa, b[3], b[4], b[5], fb, b[0], b[1], b[2], fb)
+        }
+        sr.end(); Gdx.gl.glDepthMask(true); Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
     }
     private val prOpacity = HashMap<Prop3, Float>()
     /** After the player is posed: leave an afterimage while dashing and sample the blade for the slash swoosh. */

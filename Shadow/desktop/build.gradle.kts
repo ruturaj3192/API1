@@ -15,3 +15,4 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 application { mainClass.set("com.shadow.game.DesktopLauncherKt") }
 // Desktop build is only a development convenience (run/test the game on a computer); the real app is :android.
 tasks.named<JavaExec>("run") { workingDir = rootProject.file("assets"); isIgnoreExitValue = true }
+if (System.getProperty("os.name").lowercase().contains("mac")) application { applicationDefaultJvmArgs = listOf("-XstartOnFirstThread") }

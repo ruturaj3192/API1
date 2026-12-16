@@ -42,7 +42,8 @@ class MapWorld(val def: MapDef, perf: Boolean) {
     val colliders = ArrayList<Collider>(); val zones = ArrayList<Zone>(); val lamps = ArrayList<FloatArray>()
     val fades = ArrayList<Pair<Collider, Prop3>>(); val ripples = ArrayList<Triple<ModelInstance, Float, Float>>()
     lateinit var groundInst: ModelInstance; private lateinit var groundTex: Texture
-    private val q = if (perf) 0.4f else 1f
+    private val q = if (perf) 0.7f else 1f
+    private val glowPool = Baker(emissive = true, alpha = 0.06f, emissiveColor = 0xc8782a)
     private val r = java.util.Random(1234)
     private fun rr(a: Float, b: Float) = a + r.nextFloat() * (b - a)
 
@@ -54,7 +55,7 @@ class MapWorld(val def: MapDef, perf: Boolean) {
         // arena boundary ring is on every map
         k.ring(0f, 0.04f, 0f, ARENA + 0.4f, ARENA, def.ring); k.ring(0f, 0.04f, 0f, 8f, 7.8f, def.ring)
         when (def.id) { "bamboo" -> bamboo(k, glow); "mountain" -> mountain(k, glow); "castle" -> castle(k, glow); "reeds" -> reeds(k, glow) }
-        add(k.end()); add(glow.end())
+        add(k.end()); add(glow.end()); add(glowPool.end())
     }
 
     private fun makeGround() {
@@ -62,21 +63,32 @@ class MapWorld(val def: MapDef, perf: Boolean) {
         fun fillCircle(c: Int, a: Float, x: Int, y: Int, rad: Int) { pm.setColor(colorOf(c, a)); pm.fillCircle(x, y, rad) }
         fun rnd256() = r.nextInt(256)
         when (def.ground) {
-            "courtyard" -> { pm.setColor(colorOf(0x100d1a)); pm.fill(); for (i in 0 until 4) for (j in 0 until 4) { val v = 44 + r.nextInt(30); pm.setColor(colorOf((v shl 16) or ((v - 2) shl 8) or (v + 22))); pm.fillRectangle(i * 64 + 3, j * 64 + 3, 58, 58) } }
-            "snow" -> { rep = 14f; pm.setColor(colorOf(0xb8c6dc)); pm.fill(); repeat(700) { val v = 200 + r.nextInt(55); fillCircle((v shl 16) or ((v + 4) shl 8) or 255, 0.15f + r.nextFloat() * 0.3f, rnd256(), rnd256(), 1 + r.nextInt(7)) }; repeat(50) { fillCircle(0x788caa, 0.25f, rnd256(), rnd256(), 6 + r.nextInt(14)) } }
+            "courtyard" -> { pm.setColor(colorOf(0x2a2540)); pm.fill(); for (i in 0 until 4) for (j in 0 until 4) { val v = 50 + r.nextInt(16); pm.setColor(colorOf((v shl 16) or ((v - 2) shl 8) or (v + 22))); pm.fillRectangle(i * 64 + 3, j * 64 + 3, 58, 58) } }
+            "snow" -> { rep = 14f; pm.setColor(colorOf(0xb8c6dc)); pm.fill(); repeat(700) { val v = 200 + r.nextInt(55); fillCircle((v shl 16) or (minOf(v + 4, 255) shl 8) or 255, 0.15f + r.nextFloat() * 0.3f, rnd256(), rnd256(), 1 + r.nextInt(7)) }; repeat(50) { fillCircle(0x788caa, 0.25f, rnd256(), rnd256(), 6 + r.nextInt(14)) } }
             "castle" -> { rep = 12f; pm.setColor(colorOf(0x2a2830)); pm.fill(); for (j in 0 until 4) { var px = if (j % 2 == 1) -32 else 0; while (px < 256) { val w = 60 + r.nextInt(40); val v = 62 + r.nextInt(20); pm.setColor(colorOf((v shl 16) or ((v - 2) shl 8) or (v + 6))); pm.fillRectangle(px + 2, j * 64 + 2, w - 4, 60); px += w } } }
             else -> { rep = 16f; pm.setColor(colorOf(0x26361f)); pm.fill(); repeat(260) { val g = 40 + r.nextInt(28); fillCircle(((g * 7 / 10) shl 16) or ((g + 12) shl 8) or (g / 2), 0.12f + r.nextFloat() * 0.25f, rnd256(), rnd256(), 3 + r.nextInt(11)) }; repeat(100) { fillCircle(0x3c301c, 0.4f, rnd256(), rnd256(), 3 + r.nextInt(9)) } }
         }
         groundTex = Texture(pm, true).apply { setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat); setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear) }
         pm.dispose()
         val mb = ModelBuilder(); mb.begin()
-        val ta = TextureAttribute.createDiffuse(groundTex); ta.scaleU = rep; ta.scaleV = rep
+        val ta = TextureAttribute.createDiffuse(groundTex)
         val part = mb.part("g", GL20.GL_TRIANGLES, (Usage.Position or Usage.Normal or Usage.TextureCoordinates).toLong(), Material(ta, ColorAttribute.createDiffuse(Color.WHITE), com.badlogic.gdx.graphics.g3d.attributes.IntAttribute.createCullFace(GL20.GL_NONE)))
-        val h = 90f; part.rect(-h, 0f, h, h, 0f, h, h, 0f, -h, -h, 0f, -h, 0f, 1f, 0f)
+        // Fog is computed per vertex in libGDX, so the floor must be a fine polar grid (a single quad would be fogged flat).
+        val h = def.far * 1.05f; val tile = 180f / rep; val rings = 16; val segs = 56
+        val vi = com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo(); val idx = ShortArray((rings * segs) + 1)
+        fun vert(x: Float, z: Float): Short = part.vertex(vi.set(null, null, null, null).setPos(x, 0f, z).setNor(0f, 1f, 0f).setUV(x / tile, z / tile))
+        val center = vert(0f, 0f); val ringStart = IntArray(rings + 1)
+        var n = 1
+        for (rg in 1..rings) { val rad = h * (rg.toFloat() / rings).let { it * it }; ringStart[rg] = n; for (s in 0 until segs) { val a = s.toFloat() / segs * TAU; vert(cos(a) * rad, sin(a) * rad); n++ } }
+        for (s in 0 until segs) part.triangle(center, (ringStart[1] + (s + 1) % segs).toShort(), (ringStart[1] + s).toShort())
+        for (rg in 1 until rings) for (s in 0 until segs) {
+            val a = (ringStart[rg] + s).toShort(); val b = (ringStart[rg] + (s + 1) % segs).toShort(); val c = (ringStart[rg + 1] + s).toShort(); val d = (ringStart[rg + 1] + (s + 1) % segs).toShort()
+            part.triangle(a, b, c); part.triangle(b, d, c)
+        }
         val m = mb.end(); models.add(m); groundInst = ModelInstance(m)
     }
 
-    private fun lamp(g: Baker, x: Float, z: Float, y: Float, color: Int) { g.sphere(x, y, z, 0.3f, color); lamps.add(floatArrayOf(x, z)) }
+    private fun lamp(g: Baker, x: Float, z: Float, y: Float, color: Int) { g.sphere(x, y, z, 0.3f, color); lamps.add(floatArrayOf(x, z)); for ((i, rad) in floatArrayOf(4.6f, 3.8f, 3.0f, 2.2f, 1.4f, 0.7f).withIndex()) glowPool.disc(x, 0.06f + i * 0.004f, z, rad, color, 28) }
     private fun farCones(k: Baker, n: Int, rMin: Float, rMax: Float, hMin: Float, hMax: Float, color: Int, wMin: Float, wMax: Float, radius: Float, snow: Boolean = false) {
         for (i in 0 until n) {
             val a = i.toFloat() / n * TAU + rr(-0.1f, 0.1f); val h = rr(hMin, hMax); val w = rr(wMin, wMax); val d = radius + rr(rMin, rMax)
