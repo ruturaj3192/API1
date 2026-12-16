@@ -25,15 +25,17 @@ class MapDef(
     val skyTop: Int, val skyMid: Int, val horizon: Int,        // sky gradient; the horizon colour is also the fog colour
     val ambient: Int, val sun: Int, val sunDir: Vector3,
     val discColor: Int, val discDir: Vector3, val ground: String, val ring: Int, val lightR: Float,
-    val stars: Boolean, val far: Float, val slippery: Boolean = false, val particles: String? = null,
+    val stars: Boolean, val far: Float, val slippery: Boolean = false, val particles: String? = null, val arena: Float = ARENA,
 )
+class Platform(val x: Float, val z: Float, val hw: Float, val hd: Float, val top: Float)
 
-val MAP_ORDER = listOf("bamboo", "mountain", "castle", "reeds", "village", "dojo", "xmas")
+val MAP_ORDER = listOf("bamboo", "mountain", "castle", "reeds", "city", "village", "dojo", "xmas")
 val MAPS: Map<String, MapDef> = listOf(
     MapDef("bamboo", "Bamboo Courtyard", "Lantern-lit courtyard — the classic", 0x070716, 0x261b45, 0x4a3560, 0x8a86c0, 0xb8c0ff, Vector3(0.45f, -0.7f, 0.5f), 0xfff1cf, Vector3(-0.3f, 0.45f, -1f), "courtyard", 0x7d6bff, 6.5f, true, 130f),
     MapDef("mountain", "Mountain Pass", "Snow: slippery footing · boulders give cover", 0x0b1530, 0x35557f, 0xb8a0b0, 0xa8bcd8, 0xffe0cc, Vector3(0.6f, -0.6f, 0.4f), 0xfff0e0, Vector3(-0.55f, 0.22f, -1f), "snow", 0x8fd0ff, 5.2f, false, 150f, slippery = true, particles = "snow"),
     MapDef("castle", "Castle Keep", "Stone columns block shots & sight · torch-lit", 0x120810, 0x4a1a2a, 0x8a3a30, 0xb08878, 0xffb890, Vector3(-0.4f, -0.5f, 0.7f), 0xffa060, Vector3(0.3f, 0.2f, -1f), "castle", 0xff7a4a, 8f, false, 130f),
     MapDef("reeds", "Reed Marsh", "Shallow water slows you · tall reeds hide you", 0x061a20, 0x1a4a4a, 0x4a6a58, 0x90c0a8, 0xcfffe8, Vector3(-0.4f, -0.7f, 0.5f), 0xf0ffd0, Vector3(0.4f, 0.4f, -1f), "marsh", 0x6aff9a, 5.5f, true, 80f, particles = "fireflies"),
+    MapDef("city", "Neon City", "Open streets · hop crates, containers and rooftops to dodge", 0x050818, 0x1a1840, 0x6a3a6a, 0x9a9ac8, 0x9890d8, Vector3(0.4f, -0.7f, 0.5f), 0xff9ae0, Vector3(-0.3f, 0.4f, -1f), "asphalt", 0xff4ad0, 9f, true, 150f, arena = 30f),
     MapDef("village", "Moonlit Village", "Sleeping houses · market stalls and a well to hide behind", 0x080c20, 0x1c2a58, 0x5a6490, 0x9aa8d8, 0xc8d4ff, Vector3(0.4f, -0.7f, 0.4f), 0xe8f0ff, Vector3(-0.35f, 0.5f, -1f), "cobble", 0xffc870, 7f, true, 120f, particles = "fireflies"),
     MapDef("dojo", "Dragon Dojo", "Polished wood floor · a great pagoda watches the fight", 0x1a0a20, 0x5a2a4a, 0xc0705a, 0xd8a8a0, 0xffd0a8, Vector3(-0.5f, -0.45f, 0.6f), 0xffb070, Vector3(0.2f, 0.18f, -1f), "wood", 0xffa860, 7.5f, false, 130f),
     MapDef("xmas", "Frosty Festival", "Christmas event · snow, gifts, snowmen and glowing trees", 0x08182a, 0x1c4a5a, 0x7a9ab0, 0xb0c8e0, 0xe8f0ff, Vector3(0.5f, -0.65f, 0.4f), 0xfff0d8, Vector3(-0.4f, 0.4f, -1f), "snow", 0xff6a6a, 6.5f, true, 130f, particles = "snow"),
@@ -42,7 +44,7 @@ val MAPS: Map<String, MapDef> = listOf(
 /** Everything that makes up a map: baked scenery meshes, obstacles, zones and light spots. */
 class MapWorld(val def: MapDef, perf: Boolean) {
     val models = ArrayList<Model>(); val insts = ArrayList<ModelInstance>(); val water = ArrayList<ModelInstance>()
-    val colliders = ArrayList<Collider>(); val zones = ArrayList<Zone>(); val lamps = ArrayList<FloatArray>()
+    val colliders = ArrayList<Collider>(); val platforms = ArrayList<Platform>(); val zones = ArrayList<Zone>(); val lamps = ArrayList<FloatArray>()
     val fades = ArrayList<Pair<Collider, Prop3>>(); val ripples = ArrayList<Triple<ModelInstance, Float, Float>>()
     lateinit var groundInst: ModelInstance; private lateinit var groundTex: Texture
     private val q = if (perf) 0.7f else 1f
@@ -56,7 +58,7 @@ class MapWorld(val def: MapDef, perf: Boolean) {
         makeGround()
         val k = Baker(); val glow = Baker(emissive = true)
         // no painted borders: the arena simply fades into the scenery
-        when (def.id) { "bamboo" -> bamboo(k, glow); "mountain" -> mountain(k, glow); "castle" -> castle(k, glow); "reeds" -> reeds(k, glow); "village" -> village(k, glow); "dojo" -> dojo(k, glow); "xmas" -> xmas(k, glow) }
+        when (def.id) { "bamboo" -> bamboo(k, glow); "mountain" -> mountain(k, glow); "castle" -> castle(k, glow); "reeds" -> reeds(k, glow); "village" -> village(k, glow); "dojo" -> dojo(k, glow); "xmas" -> xmas(k, glow); "city" -> city(k, glow) }
         add(k.end()); add(glow.end()); add(glowPool.end())
     }
 
@@ -68,6 +70,7 @@ class MapWorld(val def: MapDef, perf: Boolean) {
             "courtyard" -> { pm.setColor(colorOf(0x2a2540)); pm.fill(); for (i in 0 until 4) for (j in 0 until 4) { val v = 50 + r.nextInt(16); pm.setColor(colorOf((v shl 16) or ((v - 2) shl 8) or (v + 22))); pm.fillRectangle(i * 64 + 3, j * 64 + 3, 58, 58) } }
             "snow" -> { rep = 14f; pm.setColor(colorOf(0xb8c6dc)); pm.fill(); repeat(700) { val v = 200 + r.nextInt(55); fillCircle((v shl 16) or (minOf(v + 4, 255) shl 8) or 255, 0.15f + r.nextFloat() * 0.3f, rnd256(), rnd256(), 1 + r.nextInt(7)) }; repeat(50) { fillCircle(0x788caa, 0.25f, rnd256(), rnd256(), 6 + r.nextInt(14)) } }
             "castle" -> { rep = 12f; pm.setColor(colorOf(0x2a2830)); pm.fill(); for (j in 0 until 4) { var px = if (j % 2 == 1) -32 else 0; while (px < 256) { val w = 60 + r.nextInt(40); val v = 62 + r.nextInt(20); pm.setColor(colorOf((v shl 16) or ((v - 2) shl 8) or (v + 6))); pm.fillRectangle(px + 2, j * 64 + 2, w - 4, 60); px += w } } }
+            "asphalt" -> { rep = 10f; pm.setColor(colorOf(0x23232e)); pm.fill(); repeat(900) { val v = 36 + r.nextInt(18); fillCircle((v shl 16) or (v shl 8) or (v + 10), 0.35f, rnd256(), rnd256(), 1 + r.nextInt(3)) }; pm.setColor(colorOf(0x6a6a50)); for (i in 0 until 4) pm.fillRectangle(i * 64 + 20, 124, 24, 8); pm.setColor(colorOf(0x1a1a22)); pm.drawLine(0, 0, 256, 0); pm.drawLine(0, 255, 256, 255) }
             "cobble" -> { rep = 12f; pm.setColor(colorOf(0x23212a)); pm.fill(); repeat(420) { val v = 46 + r.nextInt(22); pm.setColor(colorOf((v shl 16) or ((v - 3) shl 8) or (v + 8))); val w = 9 + r.nextInt(10); val h = 8 + r.nextInt(9); pm.fillRectangle(rnd256() - w / 2, rnd256() - h / 2, w, h) }; repeat(40) { fillCircle(0x14131a, 0.35f, rnd256(), rnd256(), 2 + r.nextInt(5)) } }
             "wood" -> { rep = 10f; pm.setColor(colorOf(0x2a1a12)); pm.fill(); for (j in 0 until 8) { val v = 70 + r.nextInt(30); pm.setColor(colorOf((v shl 16) or ((v * 6 / 10) shl 8) or (v * 3 / 10))); pm.fillRectangle(0, j * 32 + 2, 256, 28); repeat(5) { pm.setColor(colorOf(0x1e120c)); pm.drawLine(rnd256(), j * 32 + 4 + r.nextInt(24), rnd256(), j * 32 + 4 + r.nextInt(24)) } } }
             else -> { rep = 16f; pm.setColor(colorOf(0x26361f)); pm.fill(); repeat(260) { val g = 40 + r.nextInt(28); fillCircle(((g * 7 / 10) shl 16) or ((g + 12) shl 8) or (g / 2), 0.12f + r.nextFloat() * 0.25f, rnd256(), rnd256(), 3 + r.nextInt(11)) }; repeat(100) { fillCircle(0x3c301c, 0.4f, rnd256(), rnd256(), 3 + r.nextInt(9)) } }
@@ -149,6 +152,48 @@ class MapWorld(val def: MapDef, perf: Boolean) {
         for (i in 0 until 12) { val a = i / 12f * TAU; val x = cos(a) * 16.2f; val z = sin(a) * 16.2f
             for (b in 0 until 6) k.cyl(x, 0.3f + b * 0.4f, z, 0.1f, 0.4f, if (b % 2 == 0) 0xd02a2a else 0xffffff, 6); k.cyl(x, 2.55f, z, 0.1f, 0.4f, 0xd02a2a, 6, rx = 1.2f); lamp(g, x, z, 2.7f, if (i % 2 == 0) 0xff6a6a else 0x6aff9a) }
         farCones(k, 12, 0f, 18f, 50f, 100f, 0x7a8aac, 35f, 60f, 92f, snow = true)
+    }
+
+    /** A solid, standable block: draws a box and registers it as a platform the player can jump onto. */
+    private fun plat(k: Baker, x: Float, z: Float, w: Float, d: Float, h: Float, color: Int, trim: Int = 0) {
+        k.box(x, h / 2, z, w, h, d, color); if (trim != 0) k.box(x, h - 0.2f, z, w + 0.1f, 0.14f, d + 0.1f, trim)
+        platforms.add(Platform(x, z, w / 2, d / 2, h))
+    }
+    /** Four steps (0.8 → 3.2 high) along one axis: crate, box, container, shop roof. Each is within jump reach of the last. */
+    private fun stairs(k: Baker, g: Baker, x: Float, z: Float, alongX: Boolean, dir: Float, tone: Int) {
+        val sizes = floatArrayOf(2f, 2.4f, 3.4f, 6.5f); val tops = floatArrayOf(0.8f, 1.6f, 2.4f, 3.2f)
+        val cols = intArrayOf(0x7a5a3a, tone, 0x3a5a8a, 0x2c2c3a); var off = 0f
+        for (i in 0 until 4) { val half = sizes[i] / 2; off += if (i == 0) 0f else (sizes[i - 1] / 2 + half - 0.15f) * dir
+            val px = if (alongX) x + off else x; val pz = if (alongX) z else z + off; val w = if (alongX) sizes[i] else 2.6f; val d = if (alongX) 2.6f else sizes[i]
+            plat(k, px, pz, if (i == 3) (if (alongX) sizes[i] else 6.5f) else w, if (i == 3) (if (alongX) 6.5f else sizes[i]) else d, tops[i], cols[i], if (i == 3) 0xff4ad0 else 0)
+            if (i == 3) g.box(px, 3.0f, pz, (if (alongX) sizes[i] else 6.5f) + 0.15f, 0.07f, (if (alongX) 6.5f else sizes[i]) + 0.15f, 0xff4ad0)
+            if (i == 2) { for (r in 0 until 5) k.box(px + (if (alongX) (r - 2) * 0.62f else 0f), 1.2f, pz + (if (alongX) 0f else (r - 2) * 0.62f), if (alongX) 0.1f else 2.62f, 2.3f, if (alongX) 2.62f else 0.1f, 0x2e4a74) } }
+    }
+    private fun city(k: Baker, g: Baker) {
+        k.disc(0f, 0.03f, 0f, 13f, 0x2c2c3c, 40)
+        // a ring of tall buildings closes in the streets: the edge of the map is simply a wall of city
+        val n = 30
+        for (i in 0 until n) { val a = i.toFloat() / n * TAU + rr(-0.05f, 0.05f); val rad = 35f + rr(0f, 5f); val x = cos(a) * rad; val z = sin(a) * rad; val ry = atan2(-x, -z)
+            val w = rr(9f, 13f); val d = rr(8f, 12f); val h = rr(16f, 44f); val tone = 0x1c1c30 + (r.nextInt(5) shl 16) + (r.nextInt(5) shl 8)
+            k.box(x, h / 2, z, w, h, d, tone, ry)
+            val fx = -x / rad; val fz = -z / rad; val rows = (h / 3.2f).toInt().coerceAtMost((7 * q).toInt() + 2)
+            for (row in 0 until rows) for (c in -2..2) if (r.nextFloat() < 0.65f) { val ox = fx * (d / 2 + 0.04f) + (-fz) * c * w * 0.17f; val oz = fz * (d / 2 + 0.04f) + fx * c * w * 0.17f
+                g.box(x + ox, 3f + row * (h - 5f) / rows.coerceAtLeast(1), z + oz, 1.3f, 1.2f, 0.06f, if (r.nextFloat() < 0.8f) 0xffd890 else 0x8ae0ff, ry) }
+            if (i % 3 == 0) g.box(x + fx * (d / 2 + 0.06f), h * 0.78f, z + fz * (d / 2 + 0.06f), w * 0.7f, 1.2f, 0.1f, if (i % 2 == 0) 0xff4ad0 else 0x4affd8, ry) }
+        // mid-distance rooftops you can see (but not reach) and a few towers
+        for (i in 0 until 14) { val a = i / 14f * TAU + 0.12f; val rad = 54f + rr(0f, 14f); k.box(cos(a) * rad, 12f, sin(a) * rad, rr(10f, 16f), rr(20f, 40f), rr(10f, 16f), 0x14142a, a) }
+        // parkour lines, one in each quarter of the plaza: crate → box → container → shop roof
+        stairs(k, g, 13f, -9f, false, 1f, 0x8a6a3a); stairs(k, g, -13f, 9f, false, -1f, 0x6a4a2a)
+        stairs(k, g, 9f, 13f, true, -1f, 0x8a3a3a); stairs(k, g, -9f, -13f, true, 1f, 0x3a6a4a)
+        // plaza fountain with a wide basin to hop around
+        plat(k, 0f, 0f, 4.4f, 4.4f, 0.7f, 0x4a4a5c, 0x6a6a82); k.cyl(0f, 1.4f, 0f, 0.5f, 1.4f, 0x6a6a82, 10); g.sphere(0f, 2.3f, 0f, 0.4f, 0x6affe8)
+        // stand-alone hop pieces: crates, dumpsters, benches, cars
+        val crate = intArrayOf(0x7a5a3a, 0x6a4a30, 0x8a6a46)
+        for ((x, z) in listOf(5f to -8f, -6f to -6f, 7f to 7f, -7f to 8f, 0f to 11f, 1f to -14f, 20f to 2f, -21f to -3f, 17f to 14f, -17f to -15f)) plat(k, x, z, 1.8f, 1.8f, 0.8f + (if ((x + z).toInt() % 2 == 0) 0.8f else 0f), crate[(x.toInt() and 3) % 3])
+        for ((x, z) in listOf(-12f to -2f, 11f to 3f, 3f to 17f, -2f to -20f)) { plat(k, x, z, 4.4f, 2.2f, 1.0f, 0x2a6a4a, 0x1a3a2a); k.box(x, 1.12f, z, 4.5f, 0.12f, 2.3f, 0x1a3a2a) }          // dumpsters / cars
+        for ((x, z) in listOf(-4f to 6f, 4f to -5f, 12f to -16f, -12f to 16f)) plat(k, x, z, 3.0f, 0.8f, 0.5f, 0x6a5a40)                                                       // benches
+        for (i in 0 until 12) { val a = i / 12f * TAU + 0.3f; val x = cos(a) * 20f; val z = sin(a) * 20f; k.cyl(x, 2.4f, z, 0.1f, 4.8f, 0x2c2c3c, 6); lamp(g, x, z, 4.9f, if (i % 2 == 0) 0xff9ae0 else 0x9affea) }
+        farCones(k, 0, 0f, 0f, 1f, 1f, 0, 1f, 1f, 1f)
     }
 
     private fun village(k: Baker, g: Baker) {

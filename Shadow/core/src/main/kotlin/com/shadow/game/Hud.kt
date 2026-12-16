@@ -124,7 +124,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         drawToasts(); sb.end()
     }
 
-    private val lampColor = mapOf("bamboo" to 0xffc060, "mountain" to 0xff9a40, "castle" to 0xff9a30, "reeds" to 0xffd070, "village" to 0xffc870, "dojo" to 0xffb050, "xmas" to 0xffc060)
+    private val lampColor = mapOf("bamboo" to 0xffc060, "mountain" to 0xff9a40, "castle" to 0xff9a30, "reeds" to 0xffd070, "village" to 0xffc870, "dojo" to 0xffb050, "xmas" to 0xffc060, "city" to 0xff9ae0)
     /** Glowing lamps, boss auras, gems and the sword swoosh (all additive, so they look like light). */
     private fun drawWorldFx(time: Float) {
         additive {

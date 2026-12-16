@@ -38,6 +38,7 @@ class DebugBot(private val g: Game, private val script: List<String>, private va
             "tap" -> { g.ctl.down(arg); step++ }
             "release" -> { g.ctl.up(arg); step++ }
             "pick" -> { g.pickPerk(arg.toInt()); step++ }
+            "ylog" -> { Gdx.app.log("BOT", "p=${g.p.x},${g.p.y},${g.p.z} ground=${g.p.ground}"); step++ }
             "log" -> { Gdx.app.log("BOT", "state=${g.state} wave=${g.wave} hp=${g.p.hp.toInt()} en=${g.p.energy.toInt()} gems=${g.profile.gems}/${g.gems.size} score=${g.score} enemies=${g.enemies.count { !it.dead }} tut=${g.tutStep} done=${g.tutComplete} screen=${g.screen} map=${g.curMap}"); step++ }
             "story" -> { g.goTitle(); g.storyPage = arg.toInt(); g.screen = "story"; step++ }
             "tutskip" -> { g.tutSkip(); step++ }
@@ -54,6 +55,8 @@ class DebugBot(private val g: Game, private val script: List<String>, private va
             "xp" -> { g.profile.xp += arg.toInt(); step++ }
             "gems" -> { g.profile.gems += arg.toInt(); step++ }
             "buy" -> { val (k, how) = arg.split("/"); g.buySword(swordByKey(k)!!, how == "xp"); step++ }
+            "pos" -> { val a = arg.split(","); g.p.x = a[0].toFloat(); g.p.z = a[1].toFloat(); g.p.y = 0f; step++ }
+            "face" -> { g.p.face = arg.toFloat(); step++ }
             "gear" -> { val (k, how) = arg.split("/"); g.buyGear(GEARS.first { it.key == k }, how == "xp"); step++ }
             "tab" -> { g.forgeTab = arg.toInt(); g.forgePage = 0; step++ }
             "page" -> { g.forgePage = arg.toInt(); step++ }

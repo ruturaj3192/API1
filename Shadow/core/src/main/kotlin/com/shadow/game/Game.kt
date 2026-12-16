@@ -119,7 +119,16 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         for (pr in props) if (pr.type == "lantern" && hyp(pr.x - x, pr.z - z) < 4.5f) return true
         return false
     }
+    val arena get() = world.def.arena
+    /** Height of the highest platform under (x,z) that [y] can stand on (a little step-up is allowed). */
+    private fun groundAt(x: Float, z: Float, y: Float): Float { var g = 0f
+        for (p in world.platforms) if (p.top > g && p.top <= y + 0.3f && abs(x - p.x) < p.hw + 0.1f && abs(z - p.z) < p.hd + 0.1f) g = p.top
+        return g }
     private fun resolveCollide(o: Ent) {
+        for (p in world.platforms) if (o.y < p.top - 0.25f) {
+            val dx = o.x - p.x; val dz = o.z - p.z; val px = p.hw + o.r - abs(dx); val pz = p.hd + o.r - abs(dz)
+            if (px > 0f && pz > 0f) { if (px < pz) o.x += if (dx < 0f) -px else px else o.z += if (dz < 0f) -pz else pz }
+        }
         for (c in world.colliders) {
             var dx = o.x - c.x; var dz = o.z - c.z; var d = hyp(dx, dz); val min = c.r + o.r
             if (d < 0.0001f) { dx = 1f; dz = 0f; d = 1f; o.x = c.x + 0.0001f }
@@ -243,7 +252,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         }
         val iron = mode == "daily" && dailyMod?.id == "iron"
         val e = Enemy(type, T)
-        e.x = px ?: (cos(a) * (ARENA + 1.5f)); e.z = pz ?: (sin(a) * (ARENA + 1.5f)); e.seed = Rand.plainRange(0f, 6f)
+        e.x = px ?: (cos(a) * (arena + 1.5f)); e.z = pz ?: (sin(a) * (arena + 1.5f)); e.seed = Rand.plainRange(0f, 6f)
         e.spd = (1f + min(0.65f, d * 0.055f)) * (if (iron) 0.8f else 1f); e.windMul = max(0.5f, 1f - d * 0.035f); e.cdMul = max(0.35f, 1f - d * 0.05f); e.dmgMul = 1f + min(1.2f, d * 0.06f)
         e.chain = if (T.chain >= 0f) T.chain else min(0.6f, max(0f, (wave - 4) * 0.1f)); e.ranged = type == "grunt" && wave >= 6 && R() < 0.3f
         e.hp = ((T.hp + (if (T.boss) wave * 2f else floor(d / 3f))) * (1 + 0.6f * tier) * (if (iron) 2f else 1f)).let { kotlin.math.round(it) }
@@ -453,7 +462,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
                     break }
                 damageProps(s.x, s.z, 0.5f)
             } else if (state == "play" && p.alive && hyp(p.x - s.x, p.z - s.z) < s.r && s.y > p.y && s.y < p.y + 2f) { hurtPlayer(s.dmg, s.x - s.vx * 0.1f, s.z - s.vz * 0.1f); s.life = 0f }
-            if (hyp(s.x, s.z) > ARENA + 6f || hitsCollider(s.x, s.z, 0.25f)) s.life = 0f
+            if (hyp(s.x, s.z) > arena + 6f || hitsCollider(s.x, s.z, 0.25f)) s.life = 0f
         }
         projs.removeAll { it.life <= 0f }
         updateParts(dt); floaters.forEach { it.y += 1.2f * dt; it.life -= dt }; floaters.removeAll { it.life <= 0f }
@@ -548,9 +557,10 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         }
         if (pl.st != "block") pl.block = false
         ctl.press.clear()
-        pl.vy -= 28f * dt; pl.x += pl.vx * dt; pl.z += pl.vz * dt; pl.y += pl.vy * dt
-        if (pl.y <= 0f) { if (!pl.ground && pl.vy < -8f) { sfx.play("land"); burst(pl.x, 0.1f, pl.z, 0xb8b0c8, 14, 4f, 0.5f) }; pl.y = 0f; pl.vy = 0f; pl.ground = true }
-        clampArena(pl, ARENA); resolveCollide(pl)
+        val y0 = pl.y; pl.vy -= 28f * dt; pl.x += pl.vx * dt; pl.z += pl.vz * dt; pl.y += pl.vy * dt
+        val gy = groundAt(pl.x, pl.z, y0)
+        if (pl.y <= gy) { if (!pl.ground && pl.vy < -8f) { sfx.play("land"); burst(pl.x, gy + 0.1f, pl.z, 0xb8b0c8, 14, 4f, 0.5f) }; pl.y = gy; pl.vy = 0f; pl.ground = true } else if (pl.ground && pl.y > gy + 0.05f) pl.ground = false
+        clampArena(pl, arena); resolveCollide(pl)
         if (pl.dashT > 0f) burst(pl.x, rnd(0.2f, 1.8f), pl.z, 0x7d6bff, 1, 0.5f)
         pl.run += dt * (6 + hypot(pl.vx, pl.vz) * 1.4f) * (if (pl.st == "run") 1f else 0f)
     }
@@ -568,7 +578,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         when (type) {
             "rise" -> { p.vy = 11f; p.ground = false; p.vx = sin(p.face) * 3f; p.vz = cos(p.face) * 3f; trails.add(Trail(p.x, p.y + 1.2f, p.z, p.face, 3, 0xffd77a)) }
             "sweep" -> trails.add(Trail(p.x, p.y + 0.5f, p.z, p.face, 3, 0xff9b6a))
-            "step" -> { burst(p.x, 1.2f, p.z, 0x9b8cff, 16, 5f); p.x = tgt!!.x - sin(tgt.face) * 1.7f; p.z = tgt.z - cos(tgt.face) * 1.7f; clampArena(p, ARENA)
+            "step" -> { burst(p.x, 1.2f, p.z, 0x9b8cff, 16, 5f); p.x = tgt!!.x - sin(tgt.face) * 1.7f; p.z = tgt.z - cos(tgt.face) * 1.7f; clampArena(p, arena)
                 p.face = atan2(tgt.x - p.x, tgt.z - p.z); p.inv = max(p.inv, 0.45f); p.vx = 0f; p.vz = 0f; burst(p.x, 1.2f, p.z, 0x9b8cff, 16, 5f); sfx.play("dash") }
             else -> { p.inv = max(p.inv, 0.32f); sfx.play("dash"); trails.add(Trail(p.x, p.y + 1.1f, p.z, p.face, 1, 0x77ddff)) }
         }
@@ -653,7 +663,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             "wave" -> { e.t = 0.8f * e.windMul; sfx.play("warn") }
             "lightning" -> { e.t = 0.7f; sfx.play("warn"); floater(e.x, 4f, e.z, "LIGHTNING!", 0x9fe6ff, 20f)
                 val n = if (e.phase2) 6 else 4; hazards.add(Hazard("bolt", p.x, p.z, 2.1f, 1.1f, 20f * e.dmgMul))
-                repeat(n) { val a2 = rnd(0f, TAU); val r = rnd(2.5f, 7f); var qx = p.x + cos(a2) * r; var qz = p.z + sin(a2) * r; val dd = hyp(qx, qz); if (dd > ARENA - 1) { qx *= (ARENA - 1) / dd; qz *= (ARENA - 1) / dd }
+                repeat(n) { val a2 = rnd(0f, TAU); val r = rnd(2.5f, 7f); var qx = p.x + cos(a2) * r; var qz = p.z + sin(a2) * r; val dd = hyp(qx, qz); if (dd > arena - 1) { qx *= (arena - 1) / dd; qz *= (arena - 1) / dd }
                     hazards.add(Hazard("bolt", qx, qz, 2.1f, rnd(1.1f, 1.7f), 20f * e.dmgMul)) } }
             "summon" -> { e.t = 0.8f; sfx.play("boss"); burst(e.x, 1.5f, e.z, 0xffd24a, 24, 6f, 2f) }
             "fan" -> { e.t = 0.6f * e.windMul; sfx.play("warn"); floater(e.x, 4f, e.z, "FEATHERS!", 0xffffff, 18f) }
@@ -667,7 +677,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         val a = e.ab; e.ab = null; e.abCd = max(1.8f, (if (e.T.abCd > 0f) e.T.abCd else 4f) * e.cdMul)
         fun shot(ang: Float, speed: Float, dmg: Float, color: Int, y: Float = 1.2f, off: Float = 1.2f) { projs.add(Proj(false, e.x + sin(ang) * off, y, e.z + cos(ang) * off, sin(ang) * speed, cos(ang) * speed, 3f, dmg, color)) }
         when (a) {
-            "blink" -> { burst(e.x, 1.2f, e.z, 0xb04aff, 14, 5f); e.x = p.x - sin(p.face) * 1.9f; e.z = p.z - cos(p.face) * 1.9f; clampArena(e, ARENA + 1f)
+            "blink" -> { burst(e.x, 1.2f, e.z, 0xb04aff, 14, 5f); e.x = p.x - sin(p.face) * 1.9f; e.z = p.z - cos(p.face) * 1.9f; clampArena(e, arena + 1f)
                 e.face = atan2(p.x - e.x, p.z - e.z); burst(e.x, 1.2f, e.z, 0xb04aff, 14, 5f); sfx.play("warn"); e.st = "windup"; e.t = 0.25f; e.shoot = false; e.hitDone = false; return }
             "fan" -> { val base = atan2(p.x - e.x, p.z - e.z); for (i in -2..2) shot(base + i * 0.28f, 13f, 9f * e.dmgMul, 0xffffff); sfx.play("star"); sfx.play("swing"); e.st = "recover"; e.t = 0.6f; return }
             "dive" -> { e.x = e.diveX; e.z = e.diveZ; e.y = 0.3f; e.landT = 1.5f; e.expose = 1.5f; burst(e.x, 0.4f, e.z, 0xffe070, 24, 7f, 3f); floater(e.x, 3.4f, e.z, "EXPOSED!", 0xffd24a, 20f); e.st = "recover"; e.t = 1.4f; return }
@@ -675,7 +685,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             "shards" -> { val off = e.abIdx * 0.3f; for (i in 0 until 10) shot(i / 10f * TAU + off, 9f, 9f * e.dmgMul, 0x99e6ff, 1.2f, 1.3f); sfx.play("star"); e.st = "recover"; e.t = 0.7f; return }
             "charge" -> { e.st = "charge"; e.t = 0.9f; e.hitC.clear(); val l = max(hyp(e.cdx, e.cdz), 0.001f); e.cdx /= l; e.cdz /= l; sfx.play("dash"); return }
             "wave" -> { projs.add(Proj(false, e.x + sin(e.face) * 1.5f, 1.1f, e.z + cos(e.face) * 1.5f, sin(e.face) * 15f, cos(e.face) * 15f, 2.5f, 20f * e.dmgMul, 0x77ddff, 1.5f, true)); sfx.play("star"); sfx.play("swing") }
-            "summon" -> { repeat(2) { var qx = e.x + rnd(-3f, 3f); var qz = e.z + rnd(-3f, 3f); val dd = hyp(qx, qz); if (dd > ARENA) { qx *= ARENA / dd; qz *= ARENA / dd }; spawnEnemy("grunt", qx, qz, true) }; floater(e.x, 4f, e.z, "REINFORCEMENTS!", 0xffd24a, 18f) }
+            "summon" -> { repeat(2) { var qx = e.x + rnd(-3f, 3f); var qz = e.z + rnd(-3f, 3f); val dd = hyp(qx, qz); if (dd > arena) { qx *= arena / dd; qz *= arena / dd }; spawnEnemy("grunt", qx, qz, true) }; floater(e.x, 4f, e.z, "REINFORCEMENTS!", 0xffd24a, 18f) }
         }
         e.st = "recover"; e.t = if (a == "slam") 0.9f else 0.6f
     }
@@ -752,7 +762,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
                     e.t -= dt; val sp = 19f * e.spd; e.x += e.cdx * sp * dt; e.z += e.cdz * sp * dt; e.vx = e.cdx * sp * 0.3f; e.vz = e.cdz * sp * 0.3f; e.face = atan2(e.cdx, e.cdz)
                     if (Rand.plainF() < 0.6f) burst(e.x, 0.3f, e.z, 0xff6a3a, 1, 3f)
                     if (p.alive && !e.hitC.contains(p) && hyp(p.x - e.x, p.z - e.z) < 1.7f && abs(p.y - e.y) < 1.8f) { e.hitC.add(p); hurtPlayer(T.dmg * 1.2f * e.dmgMul, e.x, e.z, attacker = e) }
-                    if (hyp(e.x, e.z) > ARENA + 0.8f) { clampArena(e, ARENA + 0.8f); e.st = "stun"; e.t = 2.2f; e.expose = 2.2f; shake = 18f; sfx.play("heavy"); burst(e.x, 1.2f, e.z, 0xffb070, 30, 8f, 3f); floater(e.x, 4f, e.z, "WALL SMASH! EXPOSED", 0xffd24a, 22f) }
+                    if (hyp(e.x, e.z) > arena + 0.8f) { clampArena(e, arena + 0.8f); e.st = "stun"; e.t = 2.2f; e.expose = 2.2f; shake = 18f; sfx.play("heavy"); burst(e.x, 1.2f, e.z, 0xffb070, 30, 8f, 3f); floater(e.x, 4f, e.z, "WALL SMASH! EXPOSED", 0xffd24a, 22f) }
                     else if (e.t <= 0f) { e.st = "recover"; e.t = 0.8f }
                 }
                 "recover" -> { e.t -= dt; if (e.t <= 0f) { e.st = "walk"; e.cd = rnd(T.cd0, T.cd1) * e.cdMul } }
@@ -764,7 +774,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             val a = all[i]; val b = all[j]; val dx = b.x - a.x; val dz = b.z - a.z; val d = hyp(dx, dz); val min = (a.r + b.r) * 1.2f
             if (d > 0.001f && d < min) { val k = (min - d) / 2 / d; a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k }
         }
-        for (e in all) { clampArena(e, if (e is Enemy) ARENA + 2.5f else ARENA); if (!(e is Enemy && e.T.flying && e.y > 1.5f)) resolveCollide(e) }
+        for (e in all) { clampArena(e, if (e is Enemy) arena + 2.5f else arena); if (!(e is Enemy && e.T.flying && e.y > 1.5f)) resolveCollide(e) }
     }
 
     // ----- gems -----
@@ -835,7 +845,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     // ----- training ground -----
     fun trainSpawn(type: String) {
         if (enemies.count { !it.dead } >= 10) return
-        val a = p.face + rnd(-0.7f, 0.7f); val d = rnd(5.5f, 8f); var qx = p.x + sin(a) * d; var qz = p.z + cos(a) * d; val dd = hyp(qx, qz); if (dd > ARENA - 1) { qx *= (ARENA - 1) / dd; qz *= (ARENA - 1) / dd }
+        val a = p.face + rnd(-0.7f, 0.7f); val d = rnd(5.5f, 8f); var qx = p.x + sin(a) * d; var qz = p.z + cos(a) * d; val dd = hyp(qx, qz); if (dd > arena - 1) { qx *= (arena - 1) / dd; qz *= (arena - 1) / dd }
         spawnEnemy(type, qx, qz, true)
     }
     fun trainAction(id: String) {
