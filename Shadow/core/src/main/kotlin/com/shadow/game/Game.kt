@@ -365,6 +365,13 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
                 for (e in enemies.toList()) if (!e.dead && hyp(e.x - p.x, e.z - p.z) < 3f) { val ddx = e.x - p.x; val ddz = e.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(e, dmg * 0.25f, ddx / dd, ddz / dd, 1f, 0f) } }
             "galaxy" -> { addMeter(6f); if (st == 3) slowT = max(slowT, 0.3f); burst(p.x, 1.4f, p.z, 0xff7af0, 26, 8f, 2f)
                 for (e in enemies.toList()) if (!e.dead && hyp(e.x - p.x, e.z - p.z) < 3.4f) { val ddx = e.x - p.x; val ddz = e.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(e, dmg * 0.4f, ddx / dd, ddz / dd, 2f, 0f) } }
+            "blood" -> { p.hp = min(p.maxHp, p.hp + 3f); addMeter(5f); burst(p.x + fx * 2f, 1.2f, p.z + fz * 2f, 0xb01030, 18, 6f, 2f) }
+            "sun" -> { burst(p.x, 1.4f, p.z, 0xffd060, 30, 9f, 2f)
+                for (e in enemies.toList()) if (!e.dead && hyp(e.x - p.x, e.z - p.z) < 4.6f) { val ddx = e.x - p.x; val ddz = e.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(e, dmg * 0.3f, ddx / dd, ddz / dd, 1.5f, 0f) } }
+            "time" -> { slowT = max(slowT, 0.2f); addMeter(3f); val tgt = enemies.filter { !it.dead }.minByOrNull { hyp(it.x - p.x, it.z - p.z) }
+                if (tgt != null) { val ddx = tgt.x - p.x; val ddz = tgt.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(tgt, dmg * 0.35f, ddx / dd, ddz / dd, 1f, 0f); burst(tgt.x, 1.4f, tgt.z, 0x40ffd0, 14, 6f, 1f) } }
+            "god" -> { p.hp = min(p.maxHp, p.hp + 2f); addMeter(6f); burst(p.x, 1.4f, p.z, 0xffffff, 34, 10f, 3f)
+                for (e in enemies.toList()) if (!e.dead && hyp(e.x - p.x, e.z - p.z) < 5f) { val ddx = e.x - p.x; val ddz = e.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(e, dmg * 0.4f, ddx / dd, ddz / dd, 2f, 0f) } }
             "space" -> { addMeter(3f); if (st == 3) slowT = max(slowT, 0.25f); burst(p.x + fx * 2f, 1.3f, p.z + fz * 2f, 0xe8e8ff, 12, 6f, 1f) }
         }
         if (hit) { evHits++; if (st == 3) { evStage3++; fovKick = -5f }; sfx.play(if (st == 3) "heavy" else "hit"); hitStop = if (st == 3) 0.1f else 0.05f; shake = max(shake, if (st == 3) 9f else 4f) }

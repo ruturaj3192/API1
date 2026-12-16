@@ -28,12 +28,14 @@ class MapDef(
     val stars: Boolean, val far: Float, val slippery: Boolean = false, val particles: String? = null,
 )
 
-val MAP_ORDER = listOf("bamboo", "mountain", "castle", "reeds")
+val MAP_ORDER = listOf("bamboo", "mountain", "castle", "reeds", "village", "dojo")
 val MAPS: Map<String, MapDef> = listOf(
     MapDef("bamboo", "Bamboo Courtyard", "Lantern-lit courtyard — the classic", 0x070716, 0x261b45, 0x4a3560, 0x8a86c0, 0xb8c0ff, Vector3(0.45f, -0.7f, 0.5f), 0xfff1cf, Vector3(-0.3f, 0.45f, -1f), "courtyard", 0x7d6bff, 6.5f, true, 130f),
     MapDef("mountain", "Mountain Pass", "Snow: slippery footing · boulders give cover", 0x0b1530, 0x35557f, 0xb8a0b0, 0xa8bcd8, 0xffe0cc, Vector3(0.6f, -0.6f, 0.4f), 0xfff0e0, Vector3(-0.55f, 0.22f, -1f), "snow", 0x8fd0ff, 5.2f, false, 150f, slippery = true, particles = "snow"),
     MapDef("castle", "Castle Keep", "Stone columns block shots & sight · torch-lit", 0x120810, 0x4a1a2a, 0x8a3a30, 0xb08878, 0xffb890, Vector3(-0.4f, -0.5f, 0.7f), 0xffa060, Vector3(0.3f, 0.2f, -1f), "castle", 0xff7a4a, 8f, false, 130f),
     MapDef("reeds", "Reed Marsh", "Shallow water slows you · tall reeds hide you", 0x061a20, 0x1a4a4a, 0x4a6a58, 0x90c0a8, 0xcfffe8, Vector3(-0.4f, -0.7f, 0.5f), 0xf0ffd0, Vector3(0.4f, 0.4f, -1f), "marsh", 0x6aff9a, 5.5f, true, 80f, particles = "fireflies"),
+    MapDef("village", "Moonlit Village", "Sleeping houses · market stalls and a well to hide behind", 0x080c20, 0x1c2a58, 0x5a6490, 0x9aa8d8, 0xc8d4ff, Vector3(0.4f, -0.7f, 0.4f), 0xe8f0ff, Vector3(-0.35f, 0.5f, -1f), "cobble", 0xffc870, 7f, true, 120f, particles = "fireflies"),
+    MapDef("dojo", "Dragon Dojo", "Polished wood floor · a great pagoda watches the fight", 0x1a0a20, 0x5a2a4a, 0xc0705a, 0xd8a8a0, 0xffd0a8, Vector3(-0.5f, -0.45f, 0.6f), 0xffb070, Vector3(0.2f, 0.18f, -1f), "wood", 0xffa860, 7.5f, false, 130f),
 ).associateBy { it.id }
 
 /** Everything that makes up a map: baked scenery meshes, obstacles, zones and light spots. */
@@ -52,9 +54,8 @@ class MapWorld(val def: MapDef, perf: Boolean) {
     init {
         makeGround()
         val k = Baker(); val glow = Baker(emissive = true)
-        // arena boundary ring is on every map
-        k.ring(0f, 0.04f, 0f, ARENA + 0.4f, ARENA, def.ring); k.ring(0f, 0.04f, 0f, 8f, 7.8f, def.ring)
-        when (def.id) { "bamboo" -> bamboo(k, glow); "mountain" -> mountain(k, glow); "castle" -> castle(k, glow); "reeds" -> reeds(k, glow) }
+        // no painted borders: the arena simply fades into the scenery
+        when (def.id) { "bamboo" -> bamboo(k, glow); "mountain" -> mountain(k, glow); "castle" -> castle(k, glow); "reeds" -> reeds(k, glow); "village" -> village(k, glow); "dojo" -> dojo(k, glow) }
         add(k.end()); add(glow.end()); add(glowPool.end())
     }
 
@@ -66,6 +67,8 @@ class MapWorld(val def: MapDef, perf: Boolean) {
             "courtyard" -> { pm.setColor(colorOf(0x2a2540)); pm.fill(); for (i in 0 until 4) for (j in 0 until 4) { val v = 50 + r.nextInt(16); pm.setColor(colorOf((v shl 16) or ((v - 2) shl 8) or (v + 22))); pm.fillRectangle(i * 64 + 3, j * 64 + 3, 58, 58) } }
             "snow" -> { rep = 14f; pm.setColor(colorOf(0xb8c6dc)); pm.fill(); repeat(700) { val v = 200 + r.nextInt(55); fillCircle((v shl 16) or (minOf(v + 4, 255) shl 8) or 255, 0.15f + r.nextFloat() * 0.3f, rnd256(), rnd256(), 1 + r.nextInt(7)) }; repeat(50) { fillCircle(0x788caa, 0.25f, rnd256(), rnd256(), 6 + r.nextInt(14)) } }
             "castle" -> { rep = 12f; pm.setColor(colorOf(0x2a2830)); pm.fill(); for (j in 0 until 4) { var px = if (j % 2 == 1) -32 else 0; while (px < 256) { val w = 60 + r.nextInt(40); val v = 62 + r.nextInt(20); pm.setColor(colorOf((v shl 16) or ((v - 2) shl 8) or (v + 6))); pm.fillRectangle(px + 2, j * 64 + 2, w - 4, 60); px += w } } }
+            "cobble" -> { rep = 12f; pm.setColor(colorOf(0x23212a)); pm.fill(); repeat(420) { val v = 46 + r.nextInt(22); pm.setColor(colorOf((v shl 16) or ((v - 3) shl 8) or (v + 8))); val w = 9 + r.nextInt(10); val h = 8 + r.nextInt(9); pm.fillRectangle(rnd256() - w / 2, rnd256() - h / 2, w, h) }; repeat(40) { fillCircle(0x14131a, 0.35f, rnd256(), rnd256(), 2 + r.nextInt(5)) } }
+            "wood" -> { rep = 10f; pm.setColor(colorOf(0x2a1a12)); pm.fill(); for (j in 0 until 8) { val v = 70 + r.nextInt(30); pm.setColor(colorOf((v shl 16) or ((v * 6 / 10) shl 8) or (v * 3 / 10))); pm.fillRectangle(0, j * 32 + 2, 256, 28); repeat(5) { pm.setColor(colorOf(0x1e120c)); pm.drawLine(rnd256(), j * 32 + 4 + r.nextInt(24), rnd256(), j * 32 + 4 + r.nextInt(24)) } } }
             else -> { rep = 16f; pm.setColor(colorOf(0x26361f)); pm.fill(); repeat(260) { val g = 40 + r.nextInt(28); fillCircle(((g * 7 / 10) shl 16) or ((g + 12) shl 8) or (g / 2), 0.12f + r.nextFloat() * 0.25f, rnd256(), rnd256(), 3 + r.nextInt(11)) }; repeat(100) { fillCircle(0x3c301c, 0.4f, rnd256(), rnd256(), 3 + r.nextInt(9)) } }
         }
         groundTex = Texture(pm, true).apply { setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat); setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear) }
@@ -97,7 +100,64 @@ class MapWorld(val def: MapDef, perf: Boolean) {
         }
     }
 
+    /** A little house: walls, a pyramid roof and glowing windows facing the arena. */
+    private fun house(k: Baker, g: Baker, x: Float, z: Float, w: Float, d: Float, h: Float, wall: Int, roof: Int, lit: Boolean = true) {
+        val ry = atan2(-x, -z); val fx = -x / hyp(x, z); val fz = -z / hyp(x, z)
+        k.box(x, h / 2, z, w, h, d, wall, ry); k.box(x, h + 0.12f, z, w + 0.5f, 0.24f, d + 0.5f, 0x2a1c14, ry)
+        k.cone(x, h + 0.24f + h * 0.32f, z, hyp(w, d) * 0.62f, h * 0.64f, roof, 4, ry + PIf / 4)
+        k.box(x - fx * 0f + fz * w * 0.25f, h * 0.35f, z + fz * 0f - fx * w * 0.25f, w * 0.22f, h * 0.7f, d + 0.04f, 0x3a2418, ry)
+        if (lit) { val ox = fx * (d / 2 + 0.03f); val oz = fz * (d / 2 + 0.03f)
+            for (s in floatArrayOf(-0.28f, 0.28f)) g.box(x + ox - fz * w * s, h * 0.6f, z + oz + fx * w * s, w * 0.18f, h * 0.25f, 0.06f, 0xffc060, ry) }
+    }
+    private fun pagoda(k: Baker, g: Baker, x: Float, z: Float, tiers: Int, base: Float, wall: Int, roof: Int) {
+        var y = 0f; var s = base
+        k.box(x, 0.4f, z, base * 1.5f, 0.8f, base * 1.5f, 0x3a3640); y = 0.8f
+        for (t in 0 until tiers) {
+            val th = 3.2f; k.box(x, y + th / 2, z, s, th, s, wall); g.box(x, y + th * 0.55f, z, s * 0.4f, th * 0.35f, s + 0.06f, 0xffc060); g.box(x, y + th * 0.55f, z, s + 0.06f, th * 0.35f, s * 0.4f, 0xffc060)
+            k.cone(x, y + th + 0.9f, z, s * 1.2f, 1.8f, roof, 4, PIf / 4); y += th + 1.2f; s *= 0.8f
+        }
+        k.cyl(x, y + 1.4f, z, 0.15f, 2.8f, 0xd8b040, 6); g.sphere(x, y + 2.9f, z, 0.35f, 0xffd060)
+    }
+    private fun torii(k: Baker, x: Float, z: Float, w: Float, h: Float, color: Int) {
+        val ry = atan2(-x, -z); val ax = kotlin.math.cos(ry); val az = -kotlin.math.sin(ry)
+        for (s in floatArrayOf(-1f, 1f)) k.cyl(x + ax * w / 2 * s, h / 2, z + az * w / 2 * s, 0.3f, h, color, 8)
+        k.box(x, h - 0.3f, z, w + 1.6f, 0.35f, 0.6f, 0x1a1218, ry); k.box(x, h - 1.2f, z, w + 0.4f, 0.3f, 0.4f, color, ry)
+    }
+
+    private fun village(k: Baker, g: Baker) {
+        for (i in 0 until 16) { val a = i / 16f * TAU + rr(-0.08f, 0.08f); val rad = rr(23f, 27f); house(k, g, cos(a) * rad, sin(a) * rad, rr(5f, 7.5f), rr(4.5f, 6f), rr(3f, 4.6f), if (i % 3 == 0) 0x7a6650 else 0x6a5a4a, if (i % 2 == 0) 0x3a2a4a else 0x2a3a4a, lit = i % 5 != 2) }
+        for (i in 0 until 12) { val a = i / 12f * TAU + 0.2f; val rad = rr(31f, 40f); house(k, g, cos(a) * rad, sin(a) * rad, rr(6f, 9f), rr(5f, 7f), rr(4f, 6f), 0x5a4c40, 0x2a2438, lit = i % 2 == 0) }
+        pagoda(k, g, 0f, -44f, 4, 9f, 0x6a3a2a, 0x2a2438)
+        torii(k, 0f, 19f, 7f, 7f, 0xc23a2a)
+        // the well, in the middle of the square — gives cover
+        k.cyl(0f, 0.55f, 0f, 1.6f, 1.1f, 0x6a6672, 14); k.cyl(0f, 0.9f, 0f, 1.25f, 0.4f, 0x14131a, 14); colliders.add(Collider(0f, 0f, 1.7f))
+        k.cyl(-1.35f, 2f, 0f, 0.1f, 2.6f, 0x4a3018, 6); k.cyl(1.35f, 2f, 0f, 0.1f, 2.6f, 0x4a3018, 6); k.box(0f, 3.4f, 0f, 3.3f, 0.15f, 1.6f, 0x4a2a1a)
+        // market stalls: low, solid, hide-behind
+        for (i in 0 until 4) { val a = PIf / 4 + i * PIf / 2; val x = cos(a) * 9.5f; val z = sin(a) * 9.5f; val ry = atan2(-x, -z)
+            k.box(x, 0.55f, z, 2.6f, 1.1f, 1.4f, 0x6a4a2a, ry); k.box(x, 2.6f, z, 3.0f, 0.12f, 2.0f, if (i % 2 == 0) 0xa83a3a else 0x3a6aa8, ry, rx = 0.25f)
+            for (s in floatArrayOf(-1.3f, 1.3f)) k.cyl(x + cos(ry) * s, 1.4f, z - sin(ry) * s, 0.06f, 2.8f, 0x3a2418, 5)
+            colliders.add(Collider(x, z, 1.5f)); lamp(g, x, z, 3.0f, 0xffc060) }
+        for (i in 0 until 12) { val a = i / 12f * TAU; lamp(g, cos(a) * 15f, sin(a) * 15f, 2.4f, 0xffc870); val x = cos(a) * 15f; val z = sin(a) * 15f; k.cyl(x, 1.2f, z, 0.07f, 2.4f, 0x2c2a3c, 5) }
+        farCones(k, 10, 0f, 14f, 30f, 60f, 0x141a3a, 35f, 60f, 95f)
+    }
+
+    private fun dojo(k: Baker, g: Baker) {
+        pagoda(k, g, 0f, -38f, 5, 12f, 0x7a2a2a, 0x2a1a22)
+        for (s in floatArrayOf(-1f, 1f)) { pagoda(k, g, s * 30f, -26f, 3, 7f, 0x6a2a2a, 0x2a1a22) }
+        for (i in 0 until 10) { val a = PIf * 0.15f + i / 9f * PIf * 0.7f; val rad = rr(22f, 24f); val x = -cos(a) * rad; val z = -sin(a) * rad; house(k, g, x, z, rr(7f, 9f), rr(5f, 6f), rr(3.6f, 4.4f), 0xd8c8a8, 0x2a1a22) }
+        torii(k, 0f, 18.5f, 9f, 8f, 0xb82a2a); torii(k, -18f, 4f, 7f, 6.5f, 0xb82a2a); torii(k, 18f, 4f, 7f, 6.5f, 0xb82a2a)
+        // four wooden pillars to dodge around, banners hanging between them
+        for (i in 0 until 4) { val a = PIf / 4 + i * PIf / 2; val x = cos(a) * 8.5f; val z = sin(a) * 8.5f
+            val cb = Baker(); cb.cyl(0f, 2.6f, 0f, 0.6f, 5.2f, 0x6a2a1a, 10); cb.box(0f, 0.2f, 0f, 1.7f, 0.4f, 1.7f, 0x2a1a12); cb.box(0f, 5.3f, 0f, 1.7f, 0.4f, 1.7f, 0x2a1a12)
+            val m = cb.end(); models.add(m); val pr = Prop3(m); pr.inst.transform.setToTranslation(x, 0f, z); val col = Collider(x, z, 0.8f); colliders.add(col); fades.add(col to pr); lamp(g, x * 0.85f, z * 0.85f, 2.2f, 0xff9a40) }
+        for (i in 0 until 8) { val a = i / 8f * TAU + 0.2f; val x = cos(a) * 14.5f; val z = sin(a) * 14.5f; k.cyl(x, 0.6f, z, 0.3f, 1.2f, 0x3a2418, 7); lamp(g, x, z, 1.5f, 0xffb050) }
+        for (i in 0 until 14) { val a = i / 14f * TAU; val x = cos(a) * 20f; val z = sin(a) * 20f; k.box(x, 3.4f, z, 1.1f, 3.2f, 0.06f, if (i % 2 == 0) 0x8a1a1a else 0xd8b040, atan2(-x, -z)) }
+        farCones(k, 10, 0f, 12f, 40f, 80f, 0x3a1a30, 35f, 60f, 90f)
+    }
+
     private fun bamboo(k: Baker, g: Baker) {
+        // a shrine and two tea houses watching from beyond the lanterns
+        pagoda(k, g, -30f, -22f, 3, 6f, 0x5a3a2a, 0x2a2440); house(k, g, 28f, -14f, 7f, 5f, 3.4f, 0x6a5a48, 0x2a2440); house(k, g, 22f, 24f, 6f, 5f, 3.2f, 0x6a5a48, 0x2a2440); torii(k, 0f, -24f, 6f, 6.5f, 0xb03a30)
         for (i in 0 until 12) {
             val a = i / 12f * TAU; val px = cos(a) * (ARENA + 1.4f); val pz = sin(a) * (ARENA + 1.4f)
             k.box(px, 1.2f, pz, 0.8f, 2.4f, 0.8f, 0x2c2a3c); lamp(g, px, pz, 2.8f, 0xffc060)
@@ -107,6 +167,7 @@ class MapWorld(val def: MapDef, perf: Boolean) {
     }
 
     private fun mountain(k: Baker, g: Baker) {
+        house(k, g, -26f, -16f, 7f, 5.5f, 3.6f, 0x6a5a4a, 0xdfe9f5); house(k, g, 24f, 18f, 6f, 5f, 3.2f, 0x6a5a4a, 0xdfe9f5); pagoda(k, g, 34f, -22f, 3, 5.5f, 0x5a4a40, 0xdfe9f5)
         farCones(k, 13, 0f, 20f, 70f, 130f, 0x6a7a9c, 35f, 60f, 95f, snow = true)
         for (i in 0 until (80 * q).toInt()) {
             val a = rr(0f, TAU); val rad = rr(ARENA + 3f, 46f); val s = rr(0.8f, 1.8f); val x = cos(a) * rad; val z = sin(a) * rad
@@ -138,6 +199,7 @@ class MapWorld(val def: MapDef, perf: Boolean) {
     }
 
     private fun reeds(k: Baker, g: Baker) {
+        for ((hx, hz) in listOf(-24f to -14f, 26f to 6f, 12f to -26f)) { house(k, g, hx, hz, 5.5f, 4.5f, 2.6f, 0x5a4a38, 0x3a4a2a); for (s in listOf(-1f, 1f)) k.cyl(hx + s * 2.2f, -0.4f, hz, 0.12f, 1.6f, 0x3a2a18, 5) }
         val pools = listOf(Triple(5f, -3f, 3f), Triple(-7f, -5f, 3.5f), Triple(-2f, -11f, 3f), Triple(9f, 6f, 2.8f), Triple(-10f, 5f, 3f))
         val wb = Baker(alpha = 0.78f); for ((x, z, rad) in pools) { wb.disc(x, 0.05f, z, rad, 0x2a6a7a, 28); zones.add(Zone("water", x, z, rad)) }
         val wm = wb.end(); models.add(wm); water.add(ModelInstance(wm))

@@ -91,6 +91,10 @@ val SWORDS = listOf(
     Sword("ice", "Ice Sword", 3.4f, 1.4f, 0x9fe8ff, 7500, 1400, "Freezes ordinary enemies in place"),
     Sword("dragon", "Dragon Sword", 4.0f, 1.7f, 0xff3a3a, 11000, 2200, "Dragonfire scorches everyone nearby and heals you"),
     Sword("galaxy", "Galaxy Sword", 5.0f, 2.2f, 0xff7af0, 16000, 3500, "A star-burst hits all nearby and surges your meter"),
+    Sword("blood", "Blood Sword", 6.0f, 2.5f, 0xb01030, 22000, 4800, "Drinks life: heals 3 HP and fills your meter on every hit"),
+    Sword("sun", "Sun Sword", 7.2f, 2.8f, 0xffd060, 30000, 6500, "Solar flare scorches everything in a wide ring"),
+    Sword("time", "Time Sword", 8.6f, 3.1f, 0x40ffd0, 42000, 9000, "Every hit bends time and chains lightning-fast echoes"),
+    Sword("god", "God Sword", 10.5f, 3.6f, 0xffffff, 60000, 15000, "Divine light heals you, burns all nearby and surges your meter"),
 )
 
 /** Gear: passive items. Once bought they work automatically in every run. Buy with spendable XP or gems. */
