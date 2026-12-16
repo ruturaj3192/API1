@@ -54,6 +54,9 @@ class DebugBot(private val g: Game, private val script: List<String>, private va
             "xp" -> { g.profile.xp += arg.toInt(); step++ }
             "gems" -> { g.profile.gems += arg.toInt(); step++ }
             "buy" -> { val (k, how) = arg.split("/"); g.buySword(swordByKey(k)!!, how == "xp"); step++ }
+            "gear" -> { val (k, how) = arg.split("/"); g.buyGear(GEARS.first { it.key == k }, how == "xp"); step++ }
+            "tab" -> { g.forgeTab = arg.toInt(); g.forgePage = 0; step++ }
+            "page" -> { g.forgePage = arg.toInt(); step++ }
             "equip" -> { g.equipSword(arg); step++ }
             "screen" -> { g.screen = arg.ifEmpty { null }; step++ }
             "quit" -> { done = true; Gdx.app.exit() }

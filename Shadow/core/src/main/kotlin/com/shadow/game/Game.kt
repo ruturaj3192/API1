@@ -41,7 +41,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     var tutStep = 0; var tutComplete = false; private var tutDelay = 0f; private var tutMove = 0f; private var tutCam = 0f; private var tutLastCam = 0f; private var tutLx = 0f; private var tutLz = 0f; private val tutBase = IntArray(8)
     var evHits = 0; var evStage3 = 0; var evDash = 0; var evStar = 0; var evParry = 0; var evSpecial = 0; var evStealth = 0; var evShadow = 0
     val ribbon = ArrayList<FloatArray>(); var fovKick = 0f; var cine = 0f; var comboPulse = 0f; var wantGhost = false; private var ghostT = 0f; private var dustT = 0f
-    var runXp = 0; var bannerSub = ""; var storyPage = 0
+    var phoenixUsed = false; var forgeTab = 0; var forgePage = 0; var runXp = 0; var bannerSub = ""; var storyPage = 0
     var bossHit = false; var bossesDown = 0; var surviveT = 0f; var nextBossT = 90f; var bossIdx = 0; var perkT = 50f; var lastRank = -1
     val spawnQ = ArrayList<String>(); var spawnT = 0f
     var perkChoices: List<Perk> = emptyList(); private var perkThen: (() -> Unit)? = null
@@ -70,7 +70,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     /** Awards rank XP (not in the training ground) and announces a promotion. */
     fun addXp(n: Int, force: Boolean = false) {
         if ((training && !force) || n <= 0) return
-        val before = rankIndex(profile.xp); profile.xp += n; runXp += n; val after = rankIndex(profile.xp)
+        val gained = if (hasGear("scroll")) (n * 1.25f).toInt() else n; val before = rankIndex(profile.xp); profile.xp += gained; runXp += gained; val after = rankIndex(profile.xp)
         if (after > before) { val r = RANKS[after]; toast("RANK UP — ${r.name}!"); RANK_LORE[after]?.let { toast(it) }; sfx.play("wave"); sfx.play("parry"); floater(p.x, 3.4f, p.z, "RANK UP: ${r.name}", r.color, 22f); save() }
     }
     fun unlock(id: String) { if (profile.ach.add(id)) { addXp(100); save(); toast("ACHIEVEMENT — " + ACHS.first { it.id == id }.name); sfx.play("parry") } }
@@ -91,6 +91,12 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (profile.swords.contains(s.key)) return false
         if (withXp) { if (profile.spendableXp < s.xpCost) return false; profile.xpSpent += s.xpCost } else { if (profile.gems < s.gemCost) return false; profile.gems -= s.gemCost }
         profile.swords.add(s.key); profile.sword = s.key; applyWeapon(); sfx.play("wave"); sfx.play("gem"); toast(s.name.uppercase() + " FORGED!"); save(); return true
+    }
+    fun hasGear(k: String) = profile.gear.contains(k)
+    fun buyGear(it: Gear, withXp: Boolean): Boolean {
+        if (profile.gear.contains(it.key)) return false
+        if (withXp) { if (profile.spendableXp < it.xpCost) return false; profile.xpSpent += it.xpCost } else { if (profile.gems < it.gemCost) return false; profile.gems -= it.gemCost }
+        profile.gear.add(it.key); sfx.play("wave"); sfx.play("gem"); toast(it.name.uppercase() + " ACQUIRED!"); save(); return true
     }
     fun equipSword(key: String) { profile.sword = if (profile.sword == key) "" else key; applyWeapon(); sfx.play("wave"); save() }
     val scarfColor get() = (SKINS.firstOrNull { it.id == profile.skin && it.need(profile) } ?: SKINS[0]).scarf
@@ -137,7 +143,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         clearWorld(); resetPlayer(); stats.hits = 0; stats.total = 0; stats.last = 0; stats.maxCombo = 0; stats.log.clear()
         if (training) { trainLevel = 1; god = true; inf = true }
         state = "play"; paused = false; score = 0; wave = 0; combo = 0; comboT = 0f; kills = 0; time = 0f; hitStop = 0f; darken = 0f; overT = 0f; slowT = 0f
-        runXp = 0; runGems = 0; surviveT = 0f; nextBossT = 90f; bossIdx = 0; perkT = 50f; bossesDown = 0; bossHit = false; curTier = 0; lastRank = -1; tScale = 1f; modNoBlock = false; dailyMod = null
+        phoenixUsed = false; runXp = 0; runGems = 0; surviveT = 0f; nextBossT = 90f; bossIdx = 0; perkT = 50f; bossesDown = 0; bossHit = false; curTier = 0; lastRank = -1; tScale = 1f; modNoBlock = false; dailyMod = null
         Rand.seeded = null; camYaw = 0f; ctl.clearAll()
         if (m == "daily") {
             Rand.seeded = java.util.Random(dailyNum().toLong()); dailyMod = DAILY_MODS[dailyNum() % DAILY_MODS.size]
@@ -172,7 +178,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     }
     private fun resetPlayer() {
         p.apply {
-            alive = true; x = 0f; z = 6f; y = 0f; vx = 0f; vz = 0f; vy = 0f; face = PIf; maxHp = 100f + 10f * profile.upgrade("body"); hp = maxHp; st = "idle"; atkT = 0f; stage = 0; comboWin = 0f; buf = 0f
+            alive = true; x = 0f; z = 6f; y = 0f; vx = 0f; vz = 0f; vy = 0f; face = PIf; maxHp = 100f + 10f * profile.upgrade("body") + (if (hasGear("armor")) 30f else 0f); hp = maxHp; st = "idle"; atkT = 0f; stage = 0; comboWin = 0f; buf = 0f
             dashT = 0f; dashCd = 0f; inv = 0f; block = false; hurtT = 0f; ammo = 5; ammoT = 0f; starCd = 0f; meter = 0f; ground = true; specT = 0f; t = 0f; fade = 0f
             energy = 100f; energyDelay = 0f; lowFlash = 0f; sneak = false; slowT = 0f; sp = null; perks.clear(); weapon = "katana"; r = 0.5f; skillT = 0f
             for (k in listOf("rise", "sweep", "step", "cres")) spCd[k] = 0f
@@ -204,6 +210,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         if (wave > profile.bestWave) { profile.bestWave = wave; save() }
         if (wave >= 5) { unlock("wave5"); profile.mapWave5.add(curMap); if (MAP_ORDER.all { profile.mapWave5.contains(it) }) unlock("maps") }
         if (wave >= 10) unlock("wave10"); if (wave >= 20) unlock("wave20")
+        if (wave > 1 && hasGear("gourd") && p.alive) { p.hp = min(p.maxHp, p.hp + 15f); floater(p.x, 2.6f, p.z, "+15 HP", 0x6ae6a0, 16f) }
         if (wave > 1) { addXp(20 + 5 * wave); if (!training) { val b = 5 + wave / 2; profile.gems += b; runGems += b; floater(p.x, 3f, p.z, "+$b ◆", 0x6ae6ff, 18f) } }      // cleared the previous wave
         spawnQ.clear()
         if (mode == "rush") {
@@ -289,7 +296,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     fun cycleWeapon() { p.weapon = WEAPONS[(WEAPONS.indexOfFirst { it.key == p.weapon } + 1) % WEAPONS.size].key; applyWeapon(); floater(p.x, 3f, p.z, weapon(p.weapon).name, 0xffd77a, 18f) }
 
     // ----- combat -----
-    private fun addMeter(n: Float) { p.meter = min(100f, p.meter + n * (1 + 0.5f * pk("surge"))) }
+    private fun addMeter(n: Float) { p.meter = min(100f, p.meter + n * (1 + 0.5f * pk("surge") + (if (hasGear("cloak")) 0.4f else 0f))) }
     private fun groundSpark(x: Float, z: Float, color: Int) { if (decals.size < 14) decals.add(Decal(x, z, color)) }
     private fun alertNear(e: Enemy, r: Float) { for (o in enemies) if (o.unaware && o !== e && hyp(o.x - e.x, o.z - e.z) < r) { o.unaware = false; floater(o.x, 3f, o.z, "!", 0xffd24a, 26f) } }
 
@@ -321,7 +328,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         e.st = "dead"; e.t = 0f; e.vx = dx * 6f; e.vz = dz * 6f; e.vy = 5f; e.ground = false; e.ab = null
         burst(e.x, e.y + 1.2f, e.z, 0xd43b3b, 24, 7f, 2f)
         val pts = e.T.pts + combo * 10; score += pts; kills++; profile.kills++; unlock("first")
-        if (!training && e.type != "dummy") dropGems(e.x, e.z, ((if (e.T.boss) 25 + 10 * e.tier else when (e.type) { "brute" -> 4; "fast" -> 2; else -> 1 }) * (1 + 0.2f * profile.upgrade("luck"))).toInt().coerceAtLeast(1))
+        if (!training && e.type != "dummy") dropGems(e.x, e.z, ((if (e.T.boss) 25 + 10 * e.tier else when (e.type) { "brute" -> 4; "fast" -> 2; else -> 1 }) * (1 + 0.2f * profile.upgrade("luck") + (if (hasGear("coin")) 0.3f else 0f))).toInt().coerceAtLeast(1))
         addXp(if (e.T.boss) 200 + 100 * e.tier else when (e.type) { "brute" -> 30; "fast" -> 15; else -> 10 })
         floater(e.x, e.y + 3f * e.T.scale, e.z, "+$pts", 0xffd77a, 18f)
         if (e.T.boss) fovKick = -12f
@@ -348,6 +355,13 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             "void" -> addMeter(4f)
             "fire" -> burst(p.x + fx * 2f, 1.2f, p.z + fz * 2f, 0xff7a2a, 14, 6f, 2f)
             "water" -> { p.hp = min(p.maxHp, p.hp + 1f); burst(p.x + fx * 2f, 1.2f, p.z + fz * 2f, 0x6ad1ff, 8, 4f, 1f) }
+            "thunder" -> { val tgt = enemies.filter { !it.dead && hyp(it.x - p.x, it.z - p.z) > reach }.minByOrNull { hyp(it.x - p.x, it.z - p.z) }?.takeIf { hyp(it.x - p.x, it.z - p.z) < 8f }
+                if (tgt != null) { val ddx = tgt.x - p.x; val ddz = tgt.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(tgt, dmg * 0.5f, ddx / dd, ddz / dd, 2f, 0f); burst(tgt.x, 1.4f, tgt.z, 0xffe04a, 16, 7f, 2f) } }
+            "ice" -> { for (e in enemies) if (!e.dead && !e.T.boss && hyp(e.x - p.x, e.z - p.z) < reach + e.r && e.st != "stun") { e.st = "stun"; e.t = 0.9f; burst(e.x, 1.2f, e.z, 0x9fe8ff, 12, 4f, 1f) } }
+            "dragon" -> { p.hp = min(p.maxHp, p.hp + 2f); burst(p.x + fx * 2f, 1.2f, p.z + fz * 2f, 0xff4a2a, 22, 7f, 2f)
+                for (e in enemies.toList()) if (!e.dead && hyp(e.x - p.x, e.z - p.z) < 3f) { val ddx = e.x - p.x; val ddz = e.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(e, dmg * 0.25f, ddx / dd, ddz / dd, 1f, 0f) } }
+            "galaxy" -> { addMeter(6f); if (st == 3) slowT = max(slowT, 0.3f); burst(p.x, 1.4f, p.z, 0xff7af0, 26, 8f, 2f)
+                for (e in enemies.toList()) if (!e.dead && hyp(e.x - p.x, e.z - p.z) < 3.4f) { val ddx = e.x - p.x; val ddz = e.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(e, dmg * 0.4f, ddx / dd, ddz / dd, 2f, 0f) } }
             "space" -> { addMeter(3f); if (st == 3) slowT = max(slowT, 0.25f); burst(p.x + fx * 2f, 1.3f, p.z + fz * 2f, 0xe8e8ff, 12, 6f, 1f) }
         }
         if (hit) { evHits++; if (st == 3) { evStage3++; fovKick = -5f }; sfx.play(if (st == 3) "heavy" else "hit"); hitStop = if (st == 3) 0.1f else 0.05f; shake = max(shake, if (st == 3) 9f else 4f) }
@@ -373,11 +387,15 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     }
     private fun checkDead() {
         if (training && god && p.hp <= 0f) p.hp = 1f
+        if (p.hp <= 0f && p.alive && hasGear("phoenix") && !phoenixUsed && !training) {
+            phoenixUsed = true; p.hp = p.maxHp * 0.5f; p.inv = 2.5f; p.hurtT = 0f; p.st = "idle"; flash = 1f; shake = 14f; sfx.play("special"); toast("PHOENIX CHARM — you rise again!")
+            floater(p.x, 3.2f, p.z, "REBORN", 0xff8a4a, 28f); burst(p.x, 1.2f, p.z, 0xff8a4a, 40, 9f, 3f); return
+        }
         if (p.hp <= 0f && p.alive) { p.hp = 0f; p.alive = false; p.st = "dead"; p.t = 0f; p.fade = 0f; p.sp = null; gameOver() }
     }
 
     // ----- energy: every move costs some, it refills when you stop spending -----
-    val maxEnergy get() = 100f + 25f * pk("energy") + 10f * profile.upgrade("breath")
+    val maxEnergy get() = 100f + 25f * pk("energy") + 10f * profile.upgrade("breath") + (if (hasGear("orb")) 40f else 0f)
     private fun spend(n: Float): Boolean {
         if (training && inf) return true
         if (p.energy < n) { if (p.lowFlash <= 0f) { floater(p.x, 3.1f, p.z, "NO ENERGY", 0xff8a6a, 16f); sfx.play("warn") }; p.lowFlash = 0.6f; return false }
@@ -458,7 +476,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         val pl = p
         for (k in pl.spCd.keys.toList()) pl.spCd[k] = pl.spCd[k]!! - dt
         if (training && god) pl.hp = pl.maxHp
-        val maxAmmo = 5 + 2 * pk("stars"); if (training && inf) { pl.meter = 100f; pl.ammo = maxAmmo }
+        val maxAmmo = 5 + 2 * pk("stars") + (if (hasGear("pouch")) 3 else 0); if (training && inf) { pl.meter = 100f; pl.ammo = maxAmmo }
         pl.lowFlash = max(0f, pl.lowFlash - dt)
         if (training && inf) pl.energy = maxEnergy
         if (pl.energyDelay > 0f) pl.energyDelay -= dt else pl.energy = min(maxEnergy, pl.energy + 24f * (1 + 0.3f * pk("energy")) * dt)
@@ -492,7 +510,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
                     pl.sneak = ctl.isHeld("sneak") && pl.ground
                     pl.st = if (pl.ground) (if (iv[2] > 0.1f) "run" else "idle") else "air"
                     val zn = zoneAt(pl.x, pl.z); val k = min(1f, dt * (if (pl.ground) (if (world.def.slippery) 4.5f else 14f) else 5f))
-                    val spd = 6.4f * (1 + 0.1f * pk("fleet")) * (if (pl.sneak) 0.5f else 1f) * (if (pl.slowT > 0f) 0.5f else 1f) * (if (zn == "water" && pl.ground) 0.6f else 1f)
+                    val spd = 6.4f * (1 + 0.1f * pk("fleet") + (if (hasGear("boots")) 0.12f else 0f)) * (if (pl.sneak) 0.5f else 1f) * (if (pl.slowT > 0f) 0.5f else 1f) * (if (zn == "water" && pl.ground) 0.6f else 1f)
                     if (zn == "water" && pl.ground && iv[2] > 0.1f && Rand.plainF() < dt * 9f) burst(pl.x, 0.15f, pl.z, 0xbfefff, 2, 2.5f, 1.5f)
                     pl.vx += (iv[0] * spd - pl.vx) * k; pl.vz += (iv[1] * spd - pl.vz) * k
                     if (iv[2] > 0.1f) pl.face += angDiff(atan2(iv[0], iv[1]), pl.face) * min(1f, dt * 14f)
