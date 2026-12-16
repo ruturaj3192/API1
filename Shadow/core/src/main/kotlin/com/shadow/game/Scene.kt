@@ -43,7 +43,8 @@ object Shapes {
 
 /** Draws the 3D world for a [Game]. */
 class SceneRenderer(val g: Game) {
-    val batch = ModelBatch(); var env = Environment(); val cam = PerspectiveCamera(55f, 1280f, 600f)
+    val batch = ModelBatch(); var env = Environment(); private var charEnv = Environment(); private val rim = DirectionalLight()
+    private val rimV = Vector3(); val cam = PerspectiveCamera(55f, 1280f, 600f)
     private val sr = ShapeRenderer()
     private val camTarget = Vector3(); private val tmp = Vector3()
     var camDist = 9.5f; private var camPitch = 0.55f
@@ -64,6 +65,10 @@ class SceneRenderer(val g: Game) {
         val sun = colorOf(d.sun); env.set(ColorAttribute(ColorAttribute.Fog, colorOf(d.horizon)))
         env = Environment(); env.set(ColorAttribute(ColorAttribute.AmbientLight, amb.r * 0.34f, amb.g * 0.34f, amb.b * 0.34f, 1f)); env.set(ColorAttribute(ColorAttribute.Fog, colorOf(d.horizon))); env.add(DirectionalLight().set(sun.r * 0.95f, sun.g * 0.95f, sun.b * 0.95f, d.sunDir.x, d.sunDir.y, d.sunDir.z))
         env.add(DirectionalLight().set(amb.r * 0.25f, amb.g * 0.25f, amb.b * 0.25f, -d.sunDir.x, 0.2f, -d.sunDir.z))
+        // Characters get their own lighting: brighter ambient, a camera-facing key light and a cool rim light from behind (set every frame).
+        charEnv = Environment(); charEnv.set(ColorAttribute(ColorAttribute.AmbientLight, amb.r * 0.5f, amb.g * 0.5f, amb.b * 0.5f, 1f)); charEnv.set(ColorAttribute(ColorAttribute.Fog, colorOf(d.horizon)))
+        charEnv.add(DirectionalLight().set(sun.r * 0.8f, sun.g * 0.8f, sun.b * 0.8f, d.sunDir.x, d.sunDir.y, d.sunDir.z))
+        val rc = colorOf(d.discColor).lerp(colorOf(0x9b8bff), 0.45f); rim.set(rc.r * 1.15f, rc.g * 1.15f, rc.b * 1.15f, 0f, -0.4f, 1f); charEnv.add(rim)
         cam.far = d.far
     }
 
@@ -147,11 +152,13 @@ class SceneRenderer(val g: Game) {
         for (pr in g.props) { val i = pr.inst ?: Prop3(when (pr.type) { "barrel" -> Shapes.barrel; "lantern" -> Shapes.lantern; else -> Shapes.bambooProp }).also { pr.inst = it }; place(i, pr.x, 0f, pr.z); batch.render(i.inst, env) }
         for (pu in g.pickups) { val i = pu.inst ?: Prop3(Shapes.pickup).also { pu.inst = it }; place(i, pu.x, 0.3f + sin(pu.t * 3f) * 0.15f, pu.z, ry = pu.t * 3f); if (pu.life > 4f || floor(pu.t * 8f).toInt() % 2 == 0) batch.render(i.inst, env) }
         // characters
+        // rim light travels from behind the character toward the camera, slightly from the side and above, so edges and shoulders catch light
+        run { val fx = cam.direction.x; val fz = cam.direction.z; val l = hypot(fx, fz).coerceAtLeast(0.001f); rimV.set(-fx / l * 0.8f + fz / l * 0.55f, -0.45f, -fz / l * 0.8f - fx / l * 0.55f).nor(); rim.direction.set(rimV) }
         val chars = ArrayList<Ent>(); chars.add(g.p); chars.addAll(g.enemies)
         for (e in chars) {
             pose(e, e !== g.p, time, dt)
             if (e === g.p) captureEffects()
-            e.rig.all.forEach { batch.render(it.inst, env) }
+            e.rig.all.forEach { batch.render(it.inst, charEnv) }
             val sh = e.shadow ?: Prop3(Shapes.blob).also { e.shadow = it }; val a = if (e.dead() ) 0f else 0.35f * (1f - clamp(e.y / 4f, 0f, 0.8f)); sh.opacity(max(0.02f, a)); place(sh, e.x, 0f, e.z, e.r * 2.2f, 1f, e.r * 2.2f); if (a > 0f) batch.render(sh.inst, env)
         }
         for (q in g.gems) { val i = q.inst ?: Prop3(Shapes.gem).also { it.paint(0x6ae6ff); q.inst = it }; if (q.life > 4f || floor(q.t * 8f).toInt() % 2 == 0) { place(i, q.x, q.y + sin(q.t * 5f) * 0.05f, q.z, 1.4f, 1.4f, 1.4f, q.t * 3f); batch.render(i.inst, env) } }
