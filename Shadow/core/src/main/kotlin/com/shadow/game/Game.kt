@@ -80,7 +80,19 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         val sk = SKINS.firstOrNull { it.id == profile.skin && it.need(profile) } ?: SKINS[0]
         p.rig = Rig(Look(sk.body, sk.scarf, 1f)); applyWeapon()
     }
-    fun applyWeapon() { val w = weapon(p.weapon); p.rig.bladeLen = w.blade; p.rig.bladeW = w.w }
+    fun applyWeapon() {
+        val w = weapon(p.weapon); val s = sword()
+        p.rig.bladeLen = w.blade * (1f + (s?.reach ?: 0f) * 0.22f); p.rig.bladeW = w.w * (if (s != null) 1.25f else 1f)
+        if (s != null) p.rig.blade.paint(s.color) else p.rig.blade.unpaint()
+    }
+    /** The equipped sword (null = none). */
+    fun sword(): Sword? = swordByKey(profile.sword)?.takeIf { profile.swords.contains(it.key) }
+    fun buySword(s: Sword, withXp: Boolean): Boolean {
+        if (profile.swords.contains(s.key)) return false
+        if (withXp) { if (profile.spendableXp < s.xpCost) return false; profile.xpSpent += s.xpCost } else { if (profile.gems < s.gemCost) return false; profile.gems -= s.gemCost }
+        profile.swords.add(s.key); profile.sword = s.key; applyWeapon(); sfx.play("wave"); sfx.play("gem"); toast(s.name.uppercase() + " FORGED!"); save(); return true
+    }
+    fun equipSword(key: String) { profile.sword = if (profile.sword == key) "" else key; applyWeapon(); sfx.play("wave"); save() }
     val scarfColor get() = (SKINS.firstOrNull { it.id == profile.skin && it.need(profile) } ?: SKINS[0]).scarf
 
     // ----- map -----
@@ -324,14 +336,20 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     fun nearestEnemy(maxD: Float): Enemy? { var best: Enemy? = null; var bd = maxD; for (e in enemies) if (!e.dead) { val d = hyp(e.x - p.x, e.z - p.z); if (d < bd) { bd = d; best = e } }; return best }
 
     private fun playerStrike() {
-        val w = weapon(p.weapon); val st = p.stage; val dmg = (if (st == 3) 2f else 1f) * w.dmg; val kb = (if (st == 3) 9f else 4f) * w.kb; val launch = if (st == 3) 6f else 0f
+        val w = weapon(p.weapon); val sw = sword(); val reach = w.reach + (sw?.reach ?: 0f); val st = p.stage; val dmg = (if (st == 3) 2f else 1f) * w.dmg * (sw?.dmg ?: 1f); val kb = (if (st == 3) 9f else 4f) * w.kb; val launch = if (st == 3) 6f else 0f
         val fx = sin(p.face); val fz = cos(p.face); var hit = false
         for (e in enemies.toList()) {
             if (e.dead) continue
             val dx = e.x - p.x; val dz = e.z - p.z; val d = max(hyp(dx, dz), 0.001f)
-            if (d < w.reach + e.r && (d < 0.9f || (dx * fx + dz * fz) / d > w.cone) && abs(e.y - p.y) < 2f) { damageEnemy(e, dmg, dx / d, dz / d, kb, launch); hit = true }
+            if (d < reach + e.r && (d < 0.9f || (dx * fx + dz * fz) / d > w.cone) && abs(e.y - p.y) < 2f) { damageEnemy(e, dmg, dx / d, dz / d, kb, launch); hit = true }
         }
-        damageProps(p.x, p.z, w.reach, fx, fz, w.cone)
+        damageProps(p.x, p.z, reach, fx, fz, w.cone)
+        if (hit && sw != null) when (sw.key) {
+            "void" -> addMeter(4f)
+            "fire" -> burst(p.x + fx * 2f, 1.2f, p.z + fz * 2f, 0xff7a2a, 14, 6f, 2f)
+            "water" -> { p.hp = min(p.maxHp, p.hp + 1f); burst(p.x + fx * 2f, 1.2f, p.z + fz * 2f, 0x6ad1ff, 8, 4f, 1f) }
+            "space" -> { addMeter(3f); if (st == 3) slowT = max(slowT, 0.25f); burst(p.x + fx * 2f, 1.3f, p.z + fz * 2f, 0xe8e8ff, 12, 6f, 1f) }
+        }
         if (hit) { evHits++; if (st == 3) { evStage3++; fovKick = -5f }; sfx.play(if (st == 3) "heavy" else "hit"); hitStop = if (st == 3) 0.1f else 0.05f; shake = max(shake, if (st == 3) 9f else 4f) }
     }
 
@@ -486,7 +504,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
                         if (t != null) pl.face = atan2(t.x - pl.x, t.z - pl.z) else if (iv[2] > 0.1f) pl.face = atan2(iv[0], iv[1])
                         pl.stage = if (pl.comboWin > 0f) (pl.stage % 3) + 1 else 1; pl.atkDur = (if (pl.stage == 3) 0.42f else 0.28f) * W_.dur * 0.88f.pow(pk("swift")); pl.atkT = pl.atkDur; pl.hitDone = false; pl.buf = 0f; pl.st = "attack"
                         val lunge = if (pl.stage == 3) 7f else 4.5f; pl.vx = sin(pl.face) * lunge; pl.vz = cos(pl.face) * lunge; sfx.play("swing")
-                        trails.add(Trail(pl.x, pl.y + 1.1f, pl.z, pl.face, pl.stage, 0xcfc8ff))
+                        trails.add(Trail(pl.x, pl.y + 1.1f, pl.z, pl.face, pl.stage, sword()?.color ?: 0xcfc8ff))
                     }
                     if (ctl.press.contains("star") && pl.ammo > 0 && pl.starCd <= 0f && spend(8f)) {
                         pl.ammo--; evStar++; pl.starCd = 0.3f; sfx.play("star")

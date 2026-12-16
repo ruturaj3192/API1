@@ -195,7 +195,7 @@ class SceneRenderer(val g: Game) {
             while (rib.size > 14) rib.removeAt(rib.size - 1)
         }
         if (rib.size < 2) return
-        val c = colorOf(p.rig.look.scarf)
+        val c = colorOf(g.sword()?.color ?: p.rig.look.scarf)
         Gdx.gl.glEnable(GL20.GL_BLEND); Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE); Gdx.gl.glDepthMask(false)
         sr.projectionMatrix = cam.combined; sr.begin(ShapeRenderer.ShapeType.Filled)
         for (i in 0 until rib.size - 1) {

@@ -56,6 +56,7 @@ class Prop3(val model: Model) {
     fun tint(r: Float, g: Float, b: Float) { emis.color.set(r, g, b, 1f) }
     /** Colours a plain white shape (hazard circles, shuriken, ...). */
     fun paint(hex: Int) { diff.color.set(colorOf(hex)); emis.color.set(colorOf(hex)).mul(0.6f); emis.color.a = 1f }
+    fun unpaint() { diff.color.set(1f, 1f, 1f, 1f); emis.color.set(0f, 0f, 0f, 1f) }
     /** Glowing (additive) blending for slashes and sparks. */
     fun additive() { blend.sourceFunction = GL20.GL_SRC_ALPHA; blend.destFunction = GL20.GL_ONE }
     fun opacity(a: Float) {

@@ -20,7 +20,7 @@ class DebugBot(private val g: Game, private val script: List<String>, private va
     companion object {
         fun fromEnv(g: Game): DebugBot? { val s = System.getenv("SHADOW_BOT") ?: return null; return DebugBot(g, s.split(";"), System.getenv("SHADOW_OUT") ?: "/tmp") }
     }
-    /** Script commands: start:MODE  map:ID  wait:SECONDS  play:SECONDS  shot:NAME  quit  give:perks  spawn:TYPE  wave:N  kill  log */
+    /** Script commands: xp:N  gems:N  buy:KEY/xp|gem  equip:KEY  screen:NAME  start:MODE  map:ID  wait:SECONDS  play:SECONDS  shot:NAME  quit  give:perks  spawn:TYPE  wave:N  kill  log */
     fun update(dt: Float) {
         t += dt; frame++
         if (done || step >= script.size) return
@@ -51,6 +51,11 @@ class DebugBot(private val g: Game, private val script: List<String>, private va
             "title" -> { g.goTitle(); step++ }
             "die" -> { g.p.inv = 0f; g.hurtPlayer(9999f, g.p.x + 1f, g.p.z, hazard = true); step++ }
             "profile" -> { g.goTitle(); g.screen = "profile"; step++ }
+            "xp" -> { g.profile.xp += arg.toInt(); step++ }
+            "gems" -> { g.profile.gems += arg.toInt(); step++ }
+            "buy" -> { val (k, how) = arg.split("/"); g.buySword(swordByKey(k)!!, how == "xp"); step++ }
+            "equip" -> { g.equipSword(arg); step++ }
+            "screen" -> { g.screen = arg.ifEmpty { null }; step++ }
             "quit" -> { done = true; Gdx.app.exit() }
         }
     }
