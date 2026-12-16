@@ -90,13 +90,13 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     fun buySword(s: Sword, withXp: Boolean): Boolean {
         if (profile.swords.contains(s.key)) return false
         if (withXp) { if (profile.spendableXp < s.xpCost) return false; profile.xpSpent += s.xpCost } else { if (profile.gems < s.gemCost) return false; profile.gems -= s.gemCost }
-        profile.swords.add(s.key); profile.sword = s.key; applyWeapon(); sfx.play("wave"); sfx.play("gem"); toast(s.name.uppercase() + " FORGED!"); save(); return true
+        profile.swords.add(s.key); if (profile.swords.size >= 4) unlock("armory"); profile.sword = s.key; applyWeapon(); sfx.play("wave"); sfx.play("gem"); toast(s.name.uppercase() + " FORGED!"); save(); return true
     }
     fun hasGear(k: String) = profile.gear.contains(k)
     fun buyGear(it: Gear, withXp: Boolean): Boolean {
         if (profile.gear.contains(it.key)) return false
         if (withXp) { if (profile.spendableXp < it.xpCost) return false; profile.xpSpent += it.xpCost } else { if (profile.gems < it.gemCost) return false; profile.gems -= it.gemCost }
-        profile.gear.add(it.key); sfx.play("wave"); sfx.play("gem"); toast(it.name.uppercase() + " ACQUIRED!"); save(); return true
+        profile.gear.add(it.key); if (profile.swords.size >= 4) unlock("armory"); if (profile.gear.size >= GEARS.size) unlock("gearup"); sfx.play("wave"); sfx.play("gem"); toast(it.name.uppercase() + " ACQUIRED!"); save(); return true
     }
     fun equipSword(key: String) { profile.sword = if (profile.sword == key) "" else key; applyWeapon(); sfx.play("wave"); save() }
     val scarfColor get() = (SKINS.firstOrNull { it.id == profile.skin && it.need(profile) } ?: SKINS[0]).scarf
@@ -223,6 +223,9 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         val grunts = 2 + floor(wave * 1.2f).toInt(); val fast = if (wave >= 2) wave / 2 else 0
         repeat(grunts) { spawnQ.add("grunt") }; repeat(fast) { spawnQ.add("fast") }
         if (wave >= 4) repeat((wave - 1) / 3) { spawnQ.add("brute") }
+        if (wave >= 6) repeat((wave - 3) / 3) { spawnQ.add("ronin") }
+        if (wave >= 8) repeat((wave - 5) / 3) { spawnQ.add("shade") }
+        if (wave >= 12) repeat((wave - 9) / 3) { spawnQ.add("jugg") }
         spawnQ.shuffle(); if (boss) { while (spawnQ.size > wave / 2) spawnQ.removeAt(spawnQ.size - 1); spawnQ.add(0, bossType) }
         spawnT = 1.5f; spawnProps()
     }
@@ -328,8 +331,8 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         e.st = "dead"; e.t = 0f; e.vx = dx * 6f; e.vz = dz * 6f; e.vy = 5f; e.ground = false; e.ab = null
         burst(e.x, e.y + 1.2f, e.z, 0xd43b3b, 24, 7f, 2f)
         val pts = e.T.pts + combo * 10; score += pts; kills++; profile.kills++; unlock("first")
-        if (!training && e.type != "dummy") dropGems(e.x, e.z, ((if (e.T.boss) 25 + 10 * e.tier else when (e.type) { "brute" -> 4; "fast" -> 2; else -> 1 }) * (1 + 0.2f * profile.upgrade("luck") + (if (hasGear("coin")) 0.3f else 0f))).toInt().coerceAtLeast(1))
-        addXp(if (e.T.boss) 200 + 100 * e.tier else when (e.type) { "brute" -> 30; "fast" -> 15; else -> 10 })
+        if (!training && e.type != "dummy") dropGems(e.x, e.z, ((if (e.T.boss) 25 + 10 * e.tier else when (e.type) { "jugg" -> 9; "brute" -> 4; "ronin" -> 5; "shade" -> 4; "fast" -> 2; else -> 1 }) * (1 + 0.2f * profile.upgrade("luck") + (if (hasGear("coin")) 0.3f else 0f))).toInt().coerceAtLeast(1))
+        addXp(if (e.T.boss) 200 + 100 * e.tier else when (e.type) { "jugg" -> 60; "brute" -> 30; "ronin" -> 35; "shade" -> 30; "fast" -> 15; else -> 10 })
         floater(e.x, e.y + 3f * e.T.scale, e.z, "+$pts", 0xffd77a, 18f)
         if (e.T.boss) fovKick = -12f
         sfx.play("heavy"); buzz(if (e.T.boss) 140 else 25); shake = if (e.T.boss) 20f else 8f; hitStop = if (e.T.boss) 0.25f else 0.08f
@@ -461,7 +464,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
             surviveT += dt; val lvl = 1 + (surviveT / 20f).toInt()
             if (lvl != wave) { wave = lvl; floater(p.x, 3.4f, p.z, "DANGER LEVEL $wave", 0xff8a6a, 20f); if (wave >= 5) unlock("wave5"); if (wave >= 10) unlock("wave10") }
             music.wave = wave; spawnT -= dt; val cap = min(10, 4 + wave / 2)
-            if (spawnT <= 0f && nAlive < cap) { val r = R(); spawnEnemy(if (r < 0.55f) "grunt" else if (r < 0.85f) "fast" else (if (wave >= 4) "brute" else "grunt")); spawnT = max(0.5f, 2.4f - surviveT * 0.012f) }
+            if (spawnT <= 0f && nAlive < cap) { val r = R(); spawnEnemy(if (r < 0.40f) "grunt" else if (r < 0.62f) "fast" else if (r < 0.74f && wave >= 6) "ronin" else if (r < 0.84f && wave >= 8) "shade" else if (r < 0.90f && wave >= 12) "jugg" else (if (wave >= 4) "brute" else "grunt")); spawnT = max(0.5f, 2.4f - surviveT * 0.012f) }
             nextBossT -= dt
             if (nextBossT <= 0f && enemies.none { it.T.boss && !it.dead }) { curTier = bossIdx / BOSS_ORDER.size; val t = BOSS_ORDER[bossIdx % BOSS_ORDER.size]; bossIdx++; bannerText = "BOSS — " + TYPES[t]!!.name; bannerSub = BOSS_LORE[t] ?: ""; banner = 2.4f; sfx.bossIn(t); cine = 2.6f; spawnEnemy(t); nextBossT = 100f }
             perkT -= dt; if (perkT <= 0f) { perkT = 55f; openPerks(null) }
@@ -829,7 +832,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     fun trainAction(id: String) {
         if (!training || state != "play" || paused || screen != null) return
         when (id) {
-            "dummy", "grunt", "fast", "brute" -> trainSpawn(id)
+            "dummy", "grunt", "fast", "brute", "ronin", "shade", "jugg" -> trainSpawn(id)
             "boss" -> { val t = BOSS_ORDER[trainBoss++ % BOSS_ORDER.size]; trainSpawn(t); floater(p.x, 3f, p.z, TYPES[t]!!.name!!, 0xffcf3a, 18f) }
             "sneaker" -> { trainSpawn("grunt"); enemies.lastOrNull()?.let { it.unaware = true; it.ptx = it.x; it.ptz = it.z; it.hasPt = true; it.wait = 99f } }
             "clear" -> { enemies.clear(); projs.clear(); hazards.clear() }

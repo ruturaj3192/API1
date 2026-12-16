@@ -16,6 +16,9 @@ val TYPES: Map<String, EType> = listOf(
     EType("grunt", hp = 3f, speed = 2.7f, wind = 0.5f, range = 2.1f, dmg = 10f, scale = 1f, body = 0x4a2a3a, scarf = 0xff4a4a, cd0 = 0.9f, cd1 = 1.8f, pts = 100),
     EType("fast", hp = 2f, speed = 5.0f, wind = 0.3f, range = 1.9f, dmg = 8f, scale = 0.95f, body = 0x244a3a, scarf = 0x3ad17a, cd0 = 0.5f, cd1 = 1.1f, pts = 150),
     EType("brute", armor = true, hp = 8f, speed = 2.0f, wind = 0.75f, range = 2.5f, dmg = 26f, scale = 1.25f, body = 0x4a2a56, scarf = 0xb85cff, cd0 = 1.0f, cd1 = 1.8f, pts = 400),
+    EType("ronin", "Ronin", hp = 5f, speed = 3.4f, wind = 0.4f, range = 2.3f, dmg = 16f, scale = 1.1f, body = 0x3a3a46, scarf = 0xe0b040, cd0 = 0.7f, cd1 = 1.4f, pts = 250),
+    EType("shade", "Shade", hp = 1.5f, speed = 6.2f, wind = 0.22f, range = 1.8f, dmg = 12f, scale = 0.9f, body = 0x12121c, scarf = 0x9a5cff, cd0 = 0.4f, cd1 = 0.9f, pts = 300),
+    EType("jugg", "Juggernaut", armor = true, hp = 14f, speed = 1.7f, wind = 0.9f, range = 2.7f, dmg = 34f, scale = 1.5f, body = 0x5a3a2a, scarf = 0xff7a2a, cd0 = 1.1f, cd1 = 2.0f, pts = 700),
     EType("dummy", hp = 1e9f, speed = 0f, wind = 1f, range = 2f, dmg = 0f, scale = 1f, body = 0x8a6a3a, scarf = 0xe8e0c8, cd0 = 9f, cd1 = 9f, pts = 0),
     EType("boss", "SHADOW MASTER", boss = true, hp = 22f, speed = 3.0f, wind = 0.6f, range = 3.1f, dmg = 22f, scale = 1.5f, body = 0x5a4618, scarf = 0xffcf3a, cd0 = 0.6f, cd1 = 1.2f, pts = 1500),
     EType("oni", "ONI WARLORD", boss = true, armor = true, hp = 30f, speed = 2.3f, wind = 0.7f, range = 3.6f, dmg = 28f, scale = 1.9f, body = 0x8a2a2a, scarf = 0xff8a3a, cd0 = 0.8f, cd1 = 1.4f, pts = 2000, ab = listOf("slam"), abCd = 4.5f),
@@ -59,7 +62,7 @@ val ACHS = listOf(
     Ach("first", "First Blood", "Defeat an enemy"), Ach("wave5", "Wave Rider", "Reach wave 5"), Ach("wave10", "Veteran", "Reach wave 10"), Ach("wave20", "Legend", "Reach wave 20"),
     Ach("combo15", "Combo Artist", "Land a 15-hit combo"), Ach("parry10", "Iron Wrists", "Perfect-parry 10 times"), Ach("stealth5", "Shadow Killer", "5 stealth kills"),
     Ach("bamboo", "Bamboo Cutter", "Fell bamboo onto enemies"), Ach("boom", "Fire in the Hole", "Blow up 3 enemies with one barrel"), Ach("flawless", "Flawless", "Beat a boss without being hit"),
-    Ach("rush", "Rush Hour", "Defeat 5 bosses in Boss Rush"), Ach("daily", "Daily Grind", "Finish a Daily Challenge"), Ach("maps", "Globetrotter", "Reach wave 5 on every map"), Ach("tutorial", "Graduate", "Finish the tutorial"),
+    Ach("rush", "Rush Hour", "Defeat 5 bosses in Boss Rush"), Ach("daily", "Daily Grind", "Finish a Daily Challenge"), Ach("maps", "Globetrotter", "Reach wave 5 on every map"), Ach("armory", "Armory", "Own 4 different swords"), Ach("gearup", "Fully Geared", "Own every piece of gear"), Ach("tutorial", "Graduate", "Finish the tutorial"),
 )
 
 class ScoreRow(val s: Int, val w: String, val d: String)

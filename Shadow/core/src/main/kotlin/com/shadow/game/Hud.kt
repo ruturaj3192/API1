@@ -241,7 +241,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         val st = g.stats; val dps = st.log.filter { it.first > g.time - 3f }.sumOf { it.second } / 3f
         text("HITS ${st.hits}   LAST ${st.last}   DPS ${dps.toInt()}   TOTAL ${st.total}   BEST COMBO ${st.maxCombo}", CX, 100f, 14f, 0xccffee)
         if (g.paused || g.screen != null) return
-        val items = listOf("dummy" to "Dummy", "grunt" to "Grunt", "fast" to "Fast", "brute" to "Brute", "boss" to "Next Boss", "sneaker" to "Unaware foe", "clear" to "Clear all", "lvlDown" to "Level -", "lvlUp" to "Level +",
+        val items = listOf("dummy" to "Dummy", "grunt" to "Grunt", "fast" to "Fast", "brute" to "Brute", "ronin" to "Ronin", "shade" to "Shade", "jugg" to "Juggernaut", "boss" to "Next Boss", "sneaker" to "Unaware foe", "clear" to "Clear all", "lvlDown" to "Level -", "lvlUp" to "Level +",
             "god" to "God mode", "inf" to "Infinite", "weapon" to "Weapon", "perk" to "Max perks", "reset" to "Reset")
         for ((i, it) in items.withIndex()) {
             val on = when (it.first) { "god" -> g.god; "inf" -> g.inf; else -> null }; val x = EL + 12; val y = 124f + i * 26
