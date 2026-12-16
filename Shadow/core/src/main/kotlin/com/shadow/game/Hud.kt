@@ -124,7 +124,7 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         drawToasts(); sb.end()
     }
 
-    private val lampColor = mapOf("bamboo" to 0xffc060, "mountain" to 0xff9a40, "castle" to 0xff9a30, "reeds" to 0xffd070, "village" to 0xffc870, "dojo" to 0xffb050)
+    private val lampColor = mapOf("bamboo" to 0xffc060, "mountain" to 0xff9a40, "castle" to 0xff9a30, "reeds" to 0xffd070, "village" to 0xffc870, "dojo" to 0xffb050, "xmas" to 0xffc060)
     /** Glowing lamps, boss auras, gems and the sword swoosh (all additive, so they look like light). */
     private fun drawWorldFx(time: Float) {
         additive {
@@ -270,6 +270,12 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         val pulse = 0.5f + 0.5f * kotlin.math.sin(time * 1.6f)
         for (i in 2 downTo 1) disc(CX, 118f, 150f + i * 90f, 0x7d6bff, 0.035f + 0.03f * pulse)      // soft glow behind the title
         text("SHADOW", CX, 150f, 100f, 0xe4deff); text("A 3D NINJA FIGHTING GAME", CX, 190f, 18f, 0x9a96c0); drawRankBar(CX, 222f, 300f)
+        if (xmasOn()) {
+            for (i in 0 until 46) { val fx = EL + ((i * 97 + 31) % 900) * (ER - EL) / 900f; val fy = ET + ((time * (18f + (i % 5) * 7f) + i * 61f) % (EB - ET)); disc(fx, fy, 1.5f + (i % 3), 0xffffff, 0.55f) }
+            val bx = CX; rect(bx - 250, ET + 12f, 500f, 30f, 0x7a1a22, 0.9f); frame(bx - 250, ET + 12f, 500f, 30f, 0xffd24a, 2f)
+            text("MERRY CHRISTMAS EVENT  ·  gift drops, event gear & the Frosty Festival", bx, ET + 33f, 12f, 0xffffff)
+            uiBtn(EL + 90f, ET + 34f + 28f, 150f, 30f, "FROSTY FESTIVAL", 0x14502a, 0xff6a6a, 12f) { g.settings.map = "xmas"; titleAction("fight") }
+        }
         uiBtn(ER - 96f, ET + 34f, 168f, 36f, "THE FORGE", 0x3a2a14, 0xffd24a, 15f) { g.screen = "swords" }
         val items = listOf(Triple("FIGHT", "fight", 0x3a2f78 to 0x9b8cff), Triple("TRAINING GROUND", "training", 0x1f4a35 to 0x6ad17a), Triple("BOSS RUSH", "rush", 0x6a2a2a to 0xff8a8a), Triple("SURVIVAL", "survival", 0x6a4a1f to 0xffc46a),
             Triple("DAILY CHALLENGE", "daily", 0x4a3a78 to 0xd0b0ff), Triple("PROFILE", "profile", 0x2a2a40 to 0x9a96c0), Triple("SETTINGS", "settings", 0x2a2a40 to 0x9a96c0))
@@ -330,24 +336,25 @@ class Hud(val g: Game, val scene: SceneRenderer) {
         }
     }
 
+    private fun sl0(pr: Profile) = forgeSwords(pr).size to forgeGear(pr).size
     private fun drawSwords() {
         val pr = g.profile; dimAll(0.94f); text("THE FORGE", CX, 40f, 34f, 0xffd24a)
         drawRankBar(CX, 88f, 380f)
         text("Spendable XP: ${pr.spendableXp}      ◆ Gems: ${pr.gems}", CX, 140f, 17f, 0xffffff)
         text("Buy with XP or gems. Spending XP never lowers your rank. Every item costs more than the last.", CX, 158f, 11f, 0x9a96c0)
         // tabs
-        for ((i, nm) in listOf("SWORDS  (${pr.swords.size}/${SWORDS.size})", "GEAR  (${pr.gear.size}/${GEARS.size})").withIndex()) {
+        for ((i, nm) in listOf("SWORDS  (${pr.swords.size}/${sl0(pr).first})", "GEAR  (${pr.gear.size}/${sl0(pr).second})").withIndex()) {
             val on = g.forgeTab == i; uiBtn(CX - 130 + i * 260f, 188f, 250f, 32f, nm, if (on) 0x3a2a14 else 0x1c1830, if (on) 0xffd24a else 0x444455, 15f) { g.forgeTab = i; g.forgePage = 0 }
         }
-        val per = 4; val total = if (g.forgeTab == 0) SWORDS.size else GEARS.size; val pages = (total + per - 1) / per; g.forgePage = g.forgePage.coerceIn(0, pages - 1)
-        val from = g.forgePage * per; val top = SWORDS.last().dmg
+        val per = 4; val sl = forgeSwords(pr); val gl = forgeGear(pr); val total = if (g.forgeTab == 0) sl.size else gl.size; val pages = (total + per - 1) / per; g.forgePage = g.forgePage.coerceIn(0, pages - 1)
+        val from = g.forgePage * per; val top = SWORDS.last().dmg; val topReach = SWORDS.last().reach
         for (n in 0 until per) {
             val idx = from + n; if (idx >= total) break; val y = 258f + n * 80
-            if (g.forgeTab == 0) { val s = SWORDS[idx]
+            if (g.forgeTab == 0) { val s = sl[idx]
                 forgeRow(y, s.name, s.desc, s.color, pr.swords.contains(s.key), pr.sword == s.key, s.xpCost, s.gemCost, true, { g.buySword(s, true) }, { g.buySword(s, false) }, { g.equipSword(s.key) }) {
                     text("DMG +${Math.round((s.dmg - 1f) * 100)}%", CX - 322, y + 32, 10f, 0xdddddd, -1); swordStatBar(CX - 236, y + 26, 80f, (s.dmg - 1f) / (top - 1f), s.color)
                     text("REACH +${"%.1f".format(s.reach)}", CX - 140, y + 32, 10f, 0xdddddd, -1); swordStatBar(CX - 76, y + 26, 80f, s.reach / SWORDS.last().reach, s.color) }
-            } else { val it = GEARS[idx]
+            } else { val it = gl[idx]
                 forgeRow(y, it.name, it.desc, it.color, pr.gear.contains(it.key), false, it.xpCost, it.gemCost, false, { g.buyGear(it, true) }, { g.buyGear(it, false) }, {}) }
         }
         if (pages > 1) {

@@ -28,7 +28,7 @@ class MapDef(
     val stars: Boolean, val far: Float, val slippery: Boolean = false, val particles: String? = null,
 )
 
-val MAP_ORDER = listOf("bamboo", "mountain", "castle", "reeds", "village", "dojo")
+val MAP_ORDER = listOf("bamboo", "mountain", "castle", "reeds", "village", "dojo", "xmas")
 val MAPS: Map<String, MapDef> = listOf(
     MapDef("bamboo", "Bamboo Courtyard", "Lantern-lit courtyard — the classic", 0x070716, 0x261b45, 0x4a3560, 0x8a86c0, 0xb8c0ff, Vector3(0.45f, -0.7f, 0.5f), 0xfff1cf, Vector3(-0.3f, 0.45f, -1f), "courtyard", 0x7d6bff, 6.5f, true, 130f),
     MapDef("mountain", "Mountain Pass", "Snow: slippery footing · boulders give cover", 0x0b1530, 0x35557f, 0xb8a0b0, 0xa8bcd8, 0xffe0cc, Vector3(0.6f, -0.6f, 0.4f), 0xfff0e0, Vector3(-0.55f, 0.22f, -1f), "snow", 0x8fd0ff, 5.2f, false, 150f, slippery = true, particles = "snow"),
@@ -36,6 +36,7 @@ val MAPS: Map<String, MapDef> = listOf(
     MapDef("reeds", "Reed Marsh", "Shallow water slows you · tall reeds hide you", 0x061a20, 0x1a4a4a, 0x4a6a58, 0x90c0a8, 0xcfffe8, Vector3(-0.4f, -0.7f, 0.5f), 0xf0ffd0, Vector3(0.4f, 0.4f, -1f), "marsh", 0x6aff9a, 5.5f, true, 80f, particles = "fireflies"),
     MapDef("village", "Moonlit Village", "Sleeping houses · market stalls and a well to hide behind", 0x080c20, 0x1c2a58, 0x5a6490, 0x9aa8d8, 0xc8d4ff, Vector3(0.4f, -0.7f, 0.4f), 0xe8f0ff, Vector3(-0.35f, 0.5f, -1f), "cobble", 0xffc870, 7f, true, 120f, particles = "fireflies"),
     MapDef("dojo", "Dragon Dojo", "Polished wood floor · a great pagoda watches the fight", 0x1a0a20, 0x5a2a4a, 0xc0705a, 0xd8a8a0, 0xffd0a8, Vector3(-0.5f, -0.45f, 0.6f), 0xffb070, Vector3(0.2f, 0.18f, -1f), "wood", 0xffa860, 7.5f, false, 130f),
+    MapDef("xmas", "Frosty Festival", "Christmas event · snow, gifts, snowmen and glowing trees", 0x08182a, 0x1c4a5a, 0x7a9ab0, 0xb0c8e0, 0xe8f0ff, Vector3(0.5f, -0.65f, 0.4f), 0xfff0d8, Vector3(-0.4f, 0.4f, -1f), "snow", 0xff6a6a, 6.5f, true, 130f, particles = "snow"),
 ).associateBy { it.id }
 
 /** Everything that makes up a map: baked scenery meshes, obstacles, zones and light spots. */
@@ -55,7 +56,7 @@ class MapWorld(val def: MapDef, perf: Boolean) {
         makeGround()
         val k = Baker(); val glow = Baker(emissive = true)
         // no painted borders: the arena simply fades into the scenery
-        when (def.id) { "bamboo" -> bamboo(k, glow); "mountain" -> mountain(k, glow); "castle" -> castle(k, glow); "reeds" -> reeds(k, glow); "village" -> village(k, glow); "dojo" -> dojo(k, glow) }
+        when (def.id) { "bamboo" -> bamboo(k, glow); "mountain" -> mountain(k, glow); "castle" -> castle(k, glow); "reeds" -> reeds(k, glow); "village" -> village(k, glow); "dojo" -> dojo(k, glow); "xmas" -> xmas(k, glow) }
         add(k.end()); add(glow.end()); add(glowPool.end())
     }
 
@@ -122,6 +123,32 @@ class MapWorld(val def: MapDef, perf: Boolean) {
         val ry = atan2(-x, -z); val ax = kotlin.math.cos(ry); val az = -kotlin.math.sin(ry)
         for (s in floatArrayOf(-1f, 1f)) k.cyl(x + ax * w / 2 * s, h / 2, z + az * w / 2 * s, 0.3f, h, color, 8)
         k.box(x, h - 0.3f, z, w + 1.6f, 0.35f, 0.6f, 0x1a1218, ry); k.box(x, h - 1.2f, z, w + 0.4f, 0.3f, 0.4f, color, ry)
+    }
+
+    private fun xmasTree(k: Baker, g: Baker, x: Float, z: Float, s: Float) {
+        k.cyl(x, 0.6f * s, z, 0.35f * s, 1.2f * s, 0x4a2e1a, 6)
+        for (t in 0 until 4) { val ty = (1.6f + t * 1.5f) * s; val rad = (2.3f - t * 0.5f) * s; k.cone(x, ty + 0.9f * s, z, rad, 2.4f * s, 0x1d6a3a, 9); k.cone(x, ty + 1.5f * s, z, rad * 0.55f, 1.2f * s, 0xeef4ff, 9) }
+        g.sphere(x, 8.3f * s, z, 0.4f * s, 0xffe060)
+        val cols = intArrayOf(0xff4a4a, 0xffd24a, 0x4aa8ff, 0x6aff8a)
+        for (i in 0 until 14) { val a = i * 2.4f; val t = (i % 4) * 1.5f + 1.2f; val rad = (2.0f - (i % 4) * 0.5f) * s * 0.85f; g.sphere(x + cos(a) * rad, (t + 0.9f) * s, z + sin(a) * rad, 0.17f * s, cols[i % 4]) }
+    }
+    private fun giftBox(k: Baker, x: Float, z: Float, s: Float, color: Int, ribbon: Int) {
+        val ry = rr(0f, 1.5f); k.box(x, s / 2, z, s, s, s, color, ry); k.box(x, s / 2, z, s * 1.04f, s * 1.04f, s * 0.2f, ribbon, ry); k.box(x, s / 2, z, s * 0.2f, s * 1.04f, s * 1.04f, ribbon, ry); k.box(x, s + 0.05f, z, s * 0.25f, 0.2f * s, s * 0.25f, ribbon, ry)
+    }
+    private fun xmas(k: Baker, g: Baker) {
+        for (i in 0 until 10) { val a = i / 10f * TAU + 0.15f; val rad = rr(21f, 24f); house(k, g, cos(a) * rad, sin(a) * rad, rr(5f, 7f), rr(4.5f, 5.5f), rr(3f, 4.2f), if (i % 2 == 0) 0x8a5a4a else 0x6a7a8a, 0xf2f6ff) }
+        for (i in 0 until 16) { val a = i / 16f * TAU + 0.35f; val rad = rr(29f, 40f); xmasTree(k, g, cos(a) * rad, sin(a) * rad, rr(1.3f, 2.1f)) }
+        // the big tree in the middle: the arena's landmark and a pillar of cover
+        xmasTree(k, g, 0f, -1.5f, 1.35f); colliders.add(Collider(0f, -1.5f, 1.5f))
+        val gc = intArrayOf(0xc23a3a, 0x2a8a4a, 0x3a6ac2, 0xd8a030); val rc = intArrayOf(0xffd24a, 0xff5a5a, 0xffffff, 0x2a8a4a)
+        for (i in 0 until 6) { val a = i / 6f * TAU + 0.3f; giftBox(k, cos(a) * 3.4f, -1.5f + sin(a) * 3.4f, rr(0.8f, 1.2f), gc[i % 4], rc[i % 4]) }
+        for (i in 0 until 4) { val a = PIf / 4 + i * PIf / 2; val x = cos(a) * 10f; val z = sin(a) * 10f; giftBox(k, x, z, 2.0f, gc[i], rc[i]); colliders.add(Collider(x, z, 1.35f)) }
+        for (i in 0 until 5) { val a = i / 5f * TAU + 0.9f; val x = cos(a) * 13.5f; val z = sin(a) * 13.5f
+            k.sphere(x, 0.75f, z, 0.9f, 0xf4f8ff); k.sphere(x, 1.9f, z, 0.65f, 0xf4f8ff); k.sphere(x, 2.8f, z, 0.45f, 0xf4f8ff); k.cone(x + sin(a + PIf) * 0.1f, 2.8f, z, 0.1f, 0.6f, 0xff8a2a, 5, rx = 1.5707f)
+            k.cyl(x, 3.35f, z, 0.45f, 0.5f, 0x1a1a22, 8); g.sphere(x + 0.15f, 2.9f, z + 0.3f, 0.05f, 0x101018); colliders.add(Collider(x, z, 1.0f)) }
+        for (i in 0 until 12) { val a = i / 12f * TAU; val x = cos(a) * 16.2f; val z = sin(a) * 16.2f
+            for (b in 0 until 6) k.cyl(x, 0.3f + b * 0.4f, z, 0.1f, 0.4f, if (b % 2 == 0) 0xd02a2a else 0xffffff, 6); k.cyl(x, 2.55f, z, 0.1f, 0.4f, 0xd02a2a, 6, rx = 1.2f); lamp(g, x, z, 2.7f, if (i % 2 == 0) 0xff6a6a else 0x6aff9a) }
+        farCones(k, 12, 0f, 18f, 50f, 100f, 0x7a8aac, 35f, 60f, 92f, snow = true)
     }
 
     private fun village(k: Baker, g: Baker) {

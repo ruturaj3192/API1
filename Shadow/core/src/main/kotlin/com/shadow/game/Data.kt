@@ -81,13 +81,14 @@ val RANKS = listOf(
     Rank("Jonin", 3200, 0xb08aff, 4), Rank("Sensei", 4500, 0xd8a0ff, 5), Rank("ANBU", 6000, 0xff8a8a, 6), Rank("Shadow Blade", 10000, 0xffb84d, 7), Rank("Kage", 16000, 0xffd24a, 8), Rank("Legendary Shadow", 25000, 0xffffff, 9),
 )
 /** Permanent swords, weakest to strongest; each costs more than the last. Buy with spendable XP or with gems. Damage/reach stack on top of the weapon in hand. */
-class Sword(val key: String, val name: String, val dmg: Float, val reach: Float, val color: Int, val xpCost: Int, val gemCost: Int, val desc: String)
+class Sword(val key: String, val name: String, val dmg: Float, val reach: Float, val color: Int, val xpCost: Int, val gemCost: Int, val desc: String, val event: Boolean = false)
 val SWORDS = listOf(
     Sword("void", "Void Sword", 1.25f, 0.3f, 0x8a4cff, 300, 60, "Hits fill the Shadow meter faster"),
     Sword("fire", "Fire Sword", 1.55f, 0.5f, 0xff6a2a, 800, 150, "Every hit bursts into flame"),
     Sword("water", "Water Sword", 1.9f, 0.7f, 0x3ab8ff, 1600, 300, "Each hit heals you for 1 HP"),
     Sword("space", "Space Sword", 2.4f, 1.0f, 0xf0f4ff, 3000, 600, "Heavy hits slow time and surge your meter"),
     Sword("thunder", "Thunder Sword", 2.9f, 1.2f, 0xffe04a, 5000, 900, "Lightning chains to a nearby enemy"),
+    Sword("candy", "Candy Cane Sword", 3.15f, 1.3f, 0xff4a5a, 6000, 1100, "Event: peppermint swirl heals you and drops gift gems", event = true),
     Sword("ice", "Ice Sword", 3.4f, 1.4f, 0x9fe8ff, 7500, 1400, "Freezes ordinary enemies in place"),
     Sword("dragon", "Dragon Sword", 4.0f, 1.7f, 0xff3a3a, 11000, 2200, "Dragonfire scorches everyone nearby and heals you"),
     Sword("galaxy", "Galaxy Sword", 5.0f, 2.2f, 0xff7af0, 16000, 3500, "A star-burst hits all nearby and surges your meter"),
@@ -98,18 +99,23 @@ val SWORDS = listOf(
 )
 
 /** Gear: passive items. Once bought they work automatically in every run. Buy with spendable XP or gems. */
-class Gear(val key: String, val name: String, val desc: String, val color: Int, val xpCost: Int, val gemCost: Int)
+class Gear(val key: String, val name: String, val desc: String, val color: Int, val xpCost: Int, val gemCost: Int, val event: Boolean = false)
 val GEARS = listOf(
     Gear("boots", "Ninja Sandals", "+12% movement speed", 0x8fe3a0, 150, 30),
     Gear("pouch", "Shuriken Pouch", "Carry 3 extra shuriken", 0xcfc8ff, 250, 50),
     Gear("armor", "Iron Armor", "+30 max HP", 0x9aa6c0, 400, 80),
     Gear("coin", "Lucky Coin", "+30% gems from enemies", 0xffd24a, 550, 110),
+    Gear("santa", "Santa Hat", "Event: +15 max HP and +20% gems", 0xff4a4a, 650, 130, event = true),
     Gear("orb", "Chakra Orb", "+40 max energy", 0x6ad1ff, 750, 150),
     Gear("gourd", "Healing Gourd", "Heal 15 HP at the start of every wave", 0x6ae6a0, 1000, 200),
     Gear("scroll", "Scholar's Scroll", "+25% XP from everything", 0xd8a0ff, 1500, 300),
     Gear("cloak", "Shadow Cloak", "Shadow meter fills 40% faster", 0x8a6cff, 2200, 440),
     Gear("phoenix", "Phoenix Charm", "Once per run, rise again with half your HP", 0xff8a4a, 3500, 700),
 )
+/** Christmas event: December 1 to January 5 (set SHADOW_XMAS=1 to force it on for testing). */
+fun xmasOn(): Boolean { if (System.getenv("SHADOW_XMAS") == "1") return true; val c = java.util.Calendar.getInstance(); val m = c.get(java.util.Calendar.MONTH) + 1; return m == 12 || (m == 1 && c.get(java.util.Calendar.DAY_OF_MONTH) <= 5) }
+fun forgeSwords(p: Profile) = SWORDS.filter { !it.event || xmasOn() || p.swords.contains(it.key) }
+fun forgeGear(p: Profile) = GEARS.filter { !it.event || xmasOn() || p.gear.contains(it.key) }
 fun hasGear(p: Profile, k: String) = p.gear.contains(k)
 fun swordByKey(k: String) = SWORDS.firstOrNull { it.key == k }
 fun rankIndex(xp: Int): Int { var r = 0; for ((i, k) in RANKS.withIndex()) if (xp >= k.xp) r = i; return r }

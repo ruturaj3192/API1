@@ -96,7 +96,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     fun buyGear(it: Gear, withXp: Boolean): Boolean {
         if (profile.gear.contains(it.key)) return false
         if (withXp) { if (profile.spendableXp < it.xpCost) return false; profile.xpSpent += it.xpCost } else { if (profile.gems < it.gemCost) return false; profile.gems -= it.gemCost }
-        profile.gear.add(it.key); if (profile.swords.size >= 4) unlock("armory"); if (profile.gear.size >= GEARS.size) unlock("gearup"); sfx.play("wave"); sfx.play("gem"); toast(it.name.uppercase() + " ACQUIRED!"); save(); return true
+        profile.gear.add(it.key); if (profile.swords.size >= 4) unlock("armory"); if (GEARS.none { !it.event && !profile.gear.contains(it.key) }) unlock("gearup"); sfx.play("wave"); sfx.play("gem"); toast(it.name.uppercase() + " ACQUIRED!"); save(); return true
     }
     fun equipSword(key: String) { profile.sword = if (profile.sword == key) "" else key; applyWeapon(); sfx.play("wave"); save() }
     val scarfColor get() = (SKINS.firstOrNull { it.id == profile.skin && it.need(profile) } ?: SKINS[0]).scarf
@@ -178,7 +178,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
     }
     private fun resetPlayer() {
         p.apply {
-            alive = true; x = 0f; z = 6f; y = 0f; vx = 0f; vz = 0f; vy = 0f; face = PIf; maxHp = 100f + 10f * profile.upgrade("body") + (if (hasGear("armor")) 30f else 0f); hp = maxHp; st = "idle"; atkT = 0f; stage = 0; comboWin = 0f; buf = 0f
+            alive = true; x = 0f; z = 6f; y = 0f; vx = 0f; vz = 0f; vy = 0f; face = PIf; maxHp = 100f + 10f * profile.upgrade("body") + (if (hasGear("armor")) 30f else 0f) + (if (hasGear("santa")) 15f else 0f); hp = maxHp; st = "idle"; atkT = 0f; stage = 0; comboWin = 0f; buf = 0f
             dashT = 0f; dashCd = 0f; inv = 0f; block = false; hurtT = 0f; ammo = 5; ammoT = 0f; starCd = 0f; meter = 0f; ground = true; specT = 0f; t = 0f; fade = 0f
             energy = 100f; energyDelay = 0f; lowFlash = 0f; sneak = false; slowT = 0f; sp = null; perks.clear(); weapon = "katana"; r = 0.5f; skillT = 0f
             for (k in listOf("rise", "sweep", "step", "cres")) spCd[k] = 0f
@@ -331,7 +331,8 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
         e.st = "dead"; e.t = 0f; e.vx = dx * 6f; e.vz = dz * 6f; e.vy = 5f; e.ground = false; e.ab = null
         burst(e.x, e.y + 1.2f, e.z, 0xd43b3b, 24, 7f, 2f)
         val pts = e.T.pts + combo * 10; score += pts; kills++; profile.kills++; unlock("first")
-        if (!training && e.type != "dummy") dropGems(e.x, e.z, ((if (e.T.boss) 25 + 10 * e.tier else when (e.type) { "jugg" -> 9; "brute" -> 4; "ronin" -> 5; "shade" -> 4; "fast" -> 2; else -> 1 }) * (1 + 0.2f * profile.upgrade("luck") + (if (hasGear("coin")) 0.3f else 0f))).toInt().coerceAtLeast(1))
+        if (!training && e.type != "dummy") dropGems(e.x, e.z, ((if (e.T.boss) 25 + 10 * e.tier else when (e.type) { "jugg" -> 9; "brute" -> 4; "ronin" -> 5; "shade" -> 4; "fast" -> 2; else -> 1 }) * (1 + 0.2f * profile.upgrade("luck") + (if (hasGear("coin")) 0.3f else 0f) + (if (hasGear("santa")) 0.2f else 0f) + (if (xmasOn()) 0.25f else 0f))).toInt().coerceAtLeast(1))
+        if (xmasOn() && !training && e.type != "dummy" && Rand.plainF() < (if (curMap == "xmas") 0.28f else 0.16f)) { dropGems(e.x + 0.6f, e.z, 5 + wave / 2); floater(e.x, e.y + 3.2f, e.z, "GIFT!", 0xff5a5a, 22f) }
         addXp(if (e.T.boss) 200 + 100 * e.tier else when (e.type) { "jugg" -> 60; "brute" -> 30; "ronin" -> 35; "shade" -> 30; "fast" -> 15; else -> 10 })
         floater(e.x, e.y + 3f * e.T.scale, e.z, "+$pts", 0xffd77a, 18f)
         if (e.T.boss) fovKick = -12f
@@ -365,6 +366,7 @@ class Game(val settings: Settings, val profile: Profile, val sfx: Sfx, val music
                 for (e in enemies.toList()) if (!e.dead && hyp(e.x - p.x, e.z - p.z) < 3f) { val ddx = e.x - p.x; val ddz = e.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(e, dmg * 0.25f, ddx / dd, ddz / dd, 1f, 0f) } }
             "galaxy" -> { addMeter(6f); if (st == 3) slowT = max(slowT, 0.3f); burst(p.x, 1.4f, p.z, 0xff7af0, 26, 8f, 2f)
                 for (e in enemies.toList()) if (!e.dead && hyp(e.x - p.x, e.z - p.z) < 3.4f) { val ddx = e.x - p.x; val ddz = e.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(e, dmg * 0.4f, ddx / dd, ddz / dd, 2f, 0f) } }
+            "candy" -> { p.hp = min(p.maxHp, p.hp + 1f); if (Rand.plainF() < 0.25f) dropGems(p.x + fx * 2f, p.z + fz * 2f, 2); burst(p.x + fx * 2f, 1.2f, p.z + fz * 2f, 0xff4a5a, 14, 6f, 2f) }
             "blood" -> { p.hp = min(p.maxHp, p.hp + 3f); addMeter(5f); burst(p.x + fx * 2f, 1.2f, p.z + fz * 2f, 0xb01030, 18, 6f, 2f) }
             "sun" -> { burst(p.x, 1.4f, p.z, 0xffd060, 30, 9f, 2f)
                 for (e in enemies.toList()) if (!e.dead && hyp(e.x - p.x, e.z - p.z) < 4.6f) { val ddx = e.x - p.x; val ddz = e.z - p.z; val dd = max(hyp(ddx, ddz), 0.001f); damageEnemy(e, dmg * 0.3f, ddx / dd, ddz / dd, 1.5f, 0f) } }
