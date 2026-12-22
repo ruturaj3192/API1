@@ -63,6 +63,7 @@ class Adventure(
 
     val drops = ArrayList<Drop>()
     val puffs = ArrayList<Puff>()
+    val sounds = LinkedHashSet<Sfx>()
     var blocks = makeBlocks()
         private set
 
@@ -115,7 +116,7 @@ class Adventure(
         fireTimer -= dt
         if (firing && !dry) {
             water = max(0f, water - 18f * dt)
-            if (water <= 0f) dry = true
+            if (water <= 0f) { dry = true; sounds.add(Sfx.EMPTY) }
             while (fireTimer <= 0f) {
                 fireTimer += 0.035f
                 drops.add(dropToward(
@@ -159,10 +160,12 @@ class Adventure(
         power += GAINS[area]
         b.hp -= damage
         b.hit = 0.08f
+        sounds.add(Sfx.HIT)
         burst(d.x, d.y, 1, false)
         if (b.hp <= 0f) {
             power += GAINS[area] * 15
             b.respawn = 1.5f
+            sounds.add(Sfx.SMASH)
             burst(b.x, b.y, 24, true)
         }
     }
@@ -172,15 +175,18 @@ class Adventure(
         burst(d.x, d.y, 1, false)
         if (!strongEnough) {
             say("You need $need power!", 1f)
+            sounds.add(Sfx.LOCKED)
             return false
         }
         power += GAINS[area]
         wallHits++
+        sounds.add(Sfx.HIT)
         return wallHits == WALL_HITS
     }
 
     private fun breakWall() {
         opened = area + 1
+        sounds.add(Sfx.WALL)
         repeat(60) { burst(rng.nextFloat() * W, wallBottom + rng.nextFloat() * WALL_HEIGHT, 1, true) }
         when {
             opened == WALL_NEEDS.size -> say("YOU BROKE EVERY WORLD!", 6f)

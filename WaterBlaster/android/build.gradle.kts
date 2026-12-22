@@ -17,6 +17,7 @@ android {
         versionName = "1.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
+    sourceSets["main"].assets.srcDirs("../assets")
     sourceSets["main"].jniLibs.srcDirs("libs")
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

@@ -12,6 +12,9 @@ const val NOZZLE_X = W / 2
 const val NOZZLE_Y = 200f
 const val GRAVITY = -900f
 
+/** Things the rules want heard; the screen plays and clears them each frame. */
+enum class Sfx { HIT, SMASH, WALL, LOCKED, POWERUP, EMPTY, SPLAT, OUCH }
+
 enum class Kind(val radius: Float, val hp: Float, val speed: Float, val points: Int) {
     SPARK(30f, 2f, 125f, 15),
     IMP(44f, 6f, 75f, 25),
@@ -42,6 +45,7 @@ class World(private val rng: Random = Random.Default) {
     val drops = ArrayList<Drop>()
     val puffs = ArrayList<Puff>()
     var bubble: Bubble? = null
+    val sounds = LinkedHashSet<Sfx>()
 
     var water = 100f
         private set
@@ -83,7 +87,7 @@ class World(private val rng: Random = Random.Default) {
         if (firing && canFire) {
             if (soak <= 0f) {
                 water = max(0f, water - 20f * dt)
-                if (water <= 0f) dry = true
+                if (water <= 0f) { dry = true; sounds.add(Sfx.EMPTY) }
             }
             while (fireTimer <= 0f) {
                 fireTimer += 0.035f
@@ -140,6 +144,7 @@ class World(private val rng: Random = Random.Default) {
             when {
                 target != null -> {
                     target.hp -= 1f
+                    sounds.add(Sfx.HIT)
                     target.hit = 0.1f
                     target.y += 1.5f
                     burst(d.x, d.y, 2, true)
@@ -147,6 +152,7 @@ class World(private val rng: Random = Random.Default) {
                 }
                 b != null && near(d.x, d.y, b.x, b.y, 48f) -> {
                     bubble = null
+                    sounds.add(Sfx.POWERUP)
                     soak = 7f
                     water = 100f
                     dry = false
@@ -168,10 +174,12 @@ class World(private val rng: Random = Random.Default) {
             e.x = e.x.coerceIn(e.kind.radius, W - e.kind.radius)
             if (e.hp <= 0f) {
                 score += e.kind.points
+                sounds.add(Sfx.SPLAT)
                 burst(e.x, e.y, 14, true)
                 it.remove()
             } else if (e.y - e.kind.radius <= GARDEN_Y) {
                 flowers--
+                sounds.add(Sfx.OUCH)
                 burst(e.x, e.y, 10, true)
                 it.remove()
             }

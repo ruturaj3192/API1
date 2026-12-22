@@ -30,6 +30,9 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
     private var world = World()
     private lateinit var adventure: Adventure
     private var saveTimer = 0f
+    private lateinit var audio: Audio
+    private lateinit var blaster: Blaster
+    private var shooting = false
     private var state = State.TITLE
     private var best = 0
     private var time = 0f
@@ -39,6 +42,9 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
 
     override fun create() {
         shapes = ShapeRenderer()
+        blaster = Blaster(shapes)
+        audio = Audio()
+        audio.muted = Gdx.app.getPreferences("splash-patrol").getBoolean("muted", false)
         batch = SpriteBatch()
         font = BitmapFont()
         font.region.texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
@@ -62,6 +68,7 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
     }
 
     override fun pause() {
+        audio.spray(false)
         save()
         if (state == State.PLAY) state = State.PAUSED
     }
@@ -84,11 +91,21 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
             aimX = touch.x
             aimY = touch.y
         }
-        val tapped = Gdx.input.justTouched()
+        var tapped = Gdx.input.justTouched()
+        shooting = false
+        if (firing && onSound()) {
+            if (tapped) {
+                audio.muted = !audio.muted
+                Gdx.app.getPreferences("splash-patrol").putBoolean("muted", audio.muted).flush()
+                audio.click()
+            }
+            firing = false
+            tapped = false
+        }
         when (state) {
             State.TITLE -> if (tapped) {
-                if (aimY in exploreButton(viewport.worldHeight)) state = State.EXPLORE
-                else if (aimY in defenseButton(viewport.worldHeight)) { world = World(); state = State.PLAY }
+                if (aimY in exploreButton(viewport.worldHeight)) { audio.click(); state = State.EXPLORE }
+                else if (aimY in defenseButton(viewport.worldHeight)) { audio.click(); world = World(); state = State.PLAY }
             }
             State.PAUSED -> if (tapped) state = State.PLAY
             State.OVER -> {
@@ -98,9 +115,13 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
             State.PLAY -> {
                 if (tapped && onMenu()) { state = State.TITLE; return }
                 world.update(dt, firing, aimX, aimY)
+                shooting = firing && (world.soak > 0f || !world.dry)
+                audio.play(world.sounds, dt)
                 if (world.over) {
                     state = State.OVER
                     overFor = 0f
+                    shooting = false
+                    audio.gameOver()
                     if (world.score > best) {
                         best = world.score
                         Gdx.app.getPreferences("splash-patrol").putInteger("best", best).flush()
@@ -121,18 +142,24 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
                     aimY = if (wall) adventure.wallBottom + 40f else block?.y ?: 500f
                 }
                 adventure.update(dt, firing, aimX, aimY)
+                shooting = firing && !adventure.dry
+                audio.play(adventure.sounds, dt)
                 saveTimer += dt
                 if (saveTimer > 5f || adventure.opened != before) { saveTimer = 0f; save() }
             }
         }
+        audio.spray(shooting)
     }
 
     private fun goBack() {
+        audio.spray(false)
+        audio.click()
         if (state == State.TITLE) { Gdx.app.exit(); return }
         if (state == State.EXPLORE) save()
         state = State.TITLE
     }
 
+    private fun onSound() = aimX > W - 150f && aimY > viewport.worldHeight - 90f
     private fun onMenu() = aimX < 130f && aimY > viewport.worldHeight - 90f
     private fun onArrow(left: Boolean) =
         aimY in 300f..420f && if (left) aimX < 110f else aimX > W - 110f
@@ -155,13 +182,13 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         for (b in a.blocks) if (b.alive) drawBlock(b, theme)
         shapes.setColor(0.1f, 0.5f, 0.95f, 0.85f)
         val size = 8f + (a.damage / 8f).coerceAtMost(8f)
-        for (d in a.drops) shapes.circle(d.x, d.y, size, 10)
+        for (d in a.drops) drawDrop(d, size)
         for (p in a.puffs) {
             if (p.steam) shapes.color = theme.block.cpy().apply { this.a = (p.life * 2f).coerceAtMost(1f) }
             else shapes.setColor(0.75f, 0.9f, 1f, p.life * 3f)
             shapes.circle(p.x, p.y, 5f + p.life * 14f, 10)
         }
-        drawBlaster(a.water, false)
+        blaster.draw(aimX, aimY, a.water, a.place, false, shooting, time)
         drawBar(a.water / 100f, if (a.dry) Color.SCARLET else Color(0.25f, 0.7f, 1f, 1f), 26f)
         shapes.setColor(0f, 0.1f, 0.2f, 0.55f)
         shapes.rect(-200f, h - 250f, W + 400f, 250f)
@@ -177,6 +204,7 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         batch.projectionMatrix = viewport.camera.combined
         batch.begin()
         menuText(h)
+        soundText(h)
         text(PLACES[a.place].name, h - 30f, 2.6f)
         text(PLACES[a.place].areas[a.areaInPlace], h - 80f, 2f)
         text("POWER ${a.power}", h - 125f, 3.4f)
@@ -264,6 +292,12 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         shapes.rect(164f, y, 392f * level, 18f)
     }
 
+    private fun soundText(h: Float) {
+        font.data.setScale(1.5f)
+        font.color = Color.WHITE
+        font.draw(batch, if (audio.muted) "SOUND OFF" else "SOUND ON", W - 138f, h - 27f)
+    }
+
     private fun menuText(h: Float) {
         font.data.setScale(1.8f)
         font.color = Color.WHITE
@@ -286,12 +320,12 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
             shapes.triangle(b.x - 17f, b.y + 2f, b.x + 17f, b.y + 2f, b.x, b.y + 32f)
         }
         shapes.setColor(0.1f, 0.5f, 0.95f, 0.85f)
-        for (d in world.drops) shapes.circle(d.x, d.y, 8f, 10)
+        for (d in world.drops) drawDrop(d, 8f)
         for (p in world.puffs) {
             if (p.steam) shapes.setColor(1f, 1f, 1f, p.life * 2f) else shapes.setColor(0.2f, 0.6f, 1f, p.life * 2f)
             shapes.circle(p.x, p.y, 6f + p.life * 16f, 12)
         }
-        drawBlaster(world.water, world.soak > 0f)
+        blaster.draw(aimX, aimY, world.water, 0, world.soak > 0f, shooting, time)
         drawHud(h)
         if (state != State.PLAY) {
             shapes.setColor(0f, 0.1f, 0.25f, 0.65f)
@@ -305,6 +339,15 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         }
         shapes.end()
         drawText(h)
+    }
+
+    private fun drawDrop(d: Drop, size: Float) {
+        shapes.setColor(0.1f, 0.5f, 0.95f, 0.45f)
+        shapes.rectLine(d.x - d.vx * 0.022f, d.y - d.vy * 0.022f, d.x, d.y, size * 1.3f)
+        shapes.setColor(0.1f, 0.55f, 1f, 0.95f)
+        shapes.circle(d.x, d.y, size, 12)
+        shapes.setColor(0.85f, 0.96f, 1f, 0.9f)
+        shapes.circle(d.x - size * 0.3f, d.y + size * 0.3f, size * 0.35f, 8)
     }
 
     private fun drawGarden() {
@@ -355,25 +398,6 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         }
     }
 
-    /** A plastic bottle with a pump nozzle; the water level inside is the ammo gauge. */
-    private fun drawBlaster(water: Float, soaking: Boolean) {
-        val angle = MathUtils.atan2(aimY - NOZZLE_Y, aimX - NOZZLE_X) * MathUtils.radiansToDegrees
-        val dx = MathUtils.cosDeg(angle)
-        val dy = MathUtils.sinDeg(angle)
-        fun part(from: Float, to: Float, width: Float) = shapes.rectLine(
-            NOZZLE_X + dx * from, NOZZLE_Y + dy * from, NOZZLE_X + dx * to, NOZZLE_Y + dy * to, width,
-        )
-        shapes.setColor(0.85f, 0.95f, 1f, 1f)
-        part(-170f, -46f, 86f)
-        shapes.setColor(0.15f, 0.55f, 0.95f, 1f)
-        part(-164f, -164f + 112f * water / 100f, 72f)
-        shapes.color = Color.WHITE
-        part(-46f, -22f, 44f)
-        shapes.color = if (soaking) Color.GOLD else Color.ORANGE
-        part(-22f, 8f, 56f)
-        part(8f, 30f, 22f)
-    }
-
     private fun drawHud(h: Float) {
         shapes.setColor(0f, 0.15f, 0.3f, 0.5f)
         shapes.rect(160f, 22f, 400f, 26f)
@@ -393,6 +417,7 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
             text("SCORE ${world.score}   WAVE ${world.wave}", h - 90f, 2.8f)
             if (state == State.PLAY) menuText(h)
         }
+        soundText(h)
         if (world.dry && world.soak <= 0f) text("Empty! Refilling...", 75f, 1.8f)
         when (state) {
             State.TITLE -> {
@@ -429,6 +454,7 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         shapes.dispose()
         batch.dispose()
         font.dispose()
+        audio.dispose()
     }
 }
 
