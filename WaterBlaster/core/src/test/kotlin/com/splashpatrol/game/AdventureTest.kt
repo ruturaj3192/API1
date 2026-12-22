@@ -8,51 +8,49 @@ import kotlin.test.assertTrue
 class AdventureTest {
     private val dt = 1f / 60f
 
-    private fun Adventure.spray(seconds: Int, x: Float, y: Float) =
-        repeat(60 * seconds) { update(dt, true, x, y) }
+    private fun Adventure.spray(seconds: Int, x: Float, y: Float, z: Float) =
+        repeat(60 * seconds) { update(dt, true, x, y, z) }
 
     @Test
-    fun hittingThingsAddsPower() {
-        val a = Adventure(rng = Random(1))
-        a.spray(2, 360f, 500f)
-        assertTrue(a.power > 20, "power ${a.power}")
-    }
-
-    @Test
-    fun wallHoldsUntilYouAreStrongEnough() {
-        val a = Adventure(rng = Random(1))
-        a.spray(5, 120f, a.wallBottom + 40f)
-        assertEquals(0, a.opened)
-        assertEquals(0, a.wallHits)
-        assertEquals("You need 200 power!", a.message)
-    }
-
-    @Test
-    fun strongEnoughBreaksIntoTheNextWorld() {
-        val a = Adventure(startPower = WALL_NEEDS[2], startOpened = 2, rng = Random(1))
-        a.spray(5, 360f, a.wallBottom + 40f)
-        assertEquals(3, a.opened)
-        assertEquals(1, a.place)
-    }
-
-    @Test
-    fun aPlayerCanBreakEveryWorld() {
-        val a = Adventure(rng = Random(1))
-        var frames = 0
-        var resting = false
-        while (a.opened < WALL_NEEDS.size && frames < 60 * 60 * 30) {
-            if (a.dry) resting = true
-            if (a.water >= 100f) resting = false
-            val block = a.blocks.firstOrNull { it.alive }
-            val useWall = a.wallStanding && a.strongEnough
-            a.update(
-                dt, !resting,
-                if (useWall) 360f else block?.x ?: 360f,
-                if (useWall) a.wallBottom + 40f else block?.y ?: 500f,
-            )
-            frames++
+    fun everyBullseyeCanBeHitFromTheStart() {
+        for (i in 0 until 3) {
+            val a = Adventure(rng = Random(1))
+            val b = a.bullseyes[i]
+            a.spray(2, b.x, b.y, b.z)
+            assertTrue(a.trainingScore >= b.points, "${b.name} scored ${a.trainingScore}")
         }
-        println("All walls broken after ${frames / 3600} minutes, power ${a.power}")
-        assertEquals(WALL_NEEDS.size, a.opened)
+    }
+
+    @Test
+    fun wallStopsYouUntilYouAreStrongEnoughToBreakIt() {
+        val a = Adventure(rng = Random(1))
+        repeat(60 * 20) { a.walk(dt, 1f, 0f) }
+        assertTrue(a.z > wallZ(0))
+        a.spray(4, 2f, 2f, wallZ(0))
+        assertEquals(0, a.opened)
+
+        a.reward(WALL_NEEDS[0])
+        a.spray(5, 2f, 4f, wallZ(0))
+        assertEquals(1, a.opened)
+        repeat(60 * 5) { a.walk(dt, 1f, 0f) }
+        assertTrue(a.z < wallZ(0))
+    }
+
+    @Test
+    fun breakingTheThirdWallReachesTheNextWorld() {
+        val a = Adventure(startPower = WALL_NEEDS[2], startOpened = 2, rng = Random(1))
+        repeat(60 * 20) { a.walk(dt, 1f, 0f) }
+        a.spray(5, 2f, 4f, wallZ(2))
+        assertEquals(3, a.opened)
+    }
+
+    @Test
+    fun smashingCratesAddsPower() {
+        val a = Adventure(rng = Random(1))
+        val c = a.crates.first()
+        a.x = c.x
+        a.z = c.z + 7f
+        a.spray(5, c.x, c.y, c.z)
+        assertTrue(a.smashed > 0 && a.power > 30, "power ${a.power}")
     }
 }

@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer.ShapeType
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector2
+import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 import kotlin.math.sin
@@ -46,6 +47,15 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
     private var seenDry = false
     private var seenReady = false
     private var seenRage = false
+    private lateinit var scene: Scene3D
+    private val aim = Vector3()
+    private val finger = Vector2()
+    private var movePointer = -1
+    private var lookPointer = -1
+    private val moveStart = Vector2()
+    private val moveNow = Vector2()
+    private val lookLast = Vector2()
+    private var fireHeld = false
     private val skin get() = SKINS[skinIndex]
     private val mentos = Mentos()
     private var seenHits = 0
@@ -60,6 +70,7 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
         shapes = ShapeRenderer()
         blaster = Blaster(shapes)
         bossArt = BossArt(shapes)
+        scene = Scene3D()
         audio = Audio()
         audio.muted = Gdx.app.getPreferences("splash-patrol").getBoolean("muted", false)
         batch = SpriteBatch()
@@ -108,7 +119,6 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
         time += dt
         viewport.apply()
         world.height = viewport.worldHeight
-        adventure.height = viewport.worldHeight
         fight?.height = viewport.worldHeight
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACK)) goBack()
         update(dt)
@@ -181,31 +191,8 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
                 }
             }
             State.EXPLORE -> {
-                val before = adventure.opened
                 if (tapped && onMenu()) { goBack(); return }
-                if (tapped && onArrow(left = true) && adventure.canGoBack) { adventure.back(); audio.play(Cue.STEP) }
-                if (tapped && onArrow(left = false) && adventure.canGoOn) { adventure.goOn(); audio.play(Cue.STEP) }
-                if (firing && (onArrow(true) && adventure.canGoBack || onArrow(false) && adventure.canGoOn)) firing = false
-                if (mentosButton(tapped)) firing = false
-                if (demo != null) {
-                    val block = adventure.blocks.firstOrNull { it.alive }
-                    val wall = adventure.wallStanding && adventure.strongEnough
-                    firing = !adventure.dry
-                    aimX = if (wall) W / 2 else block?.x ?: W / 2
-                    aimY = if (wall) adventure.wallBottom + 40f else block?.y ?: 500f
-                }
-                adventure.strength = strength()
-                adventure.geyser = mentos.erupting > 0f
-                adventure.update(dt, firing, aimX, aimY)
-                charge(adventure.hits)
-                // Cash for each crate smashed and a bigger payout for each wall, more in later worlds.
-                wallet.earn((adventure.smashed - seenSmashed) * 5L * (adventure.place + 1))
-                seenSmashed = adventure.smashed
-                if (adventure.opened > before) wallet.earn(adventure.opened * 100L)
-                shooting = adventure.geyser || firing && !adventure.dry
-                audio.play(adventure.sounds, dt)
-                saveTimer += dt
-                if (saveTimer > 5f || adventure.opened != before) { saveTimer = 0f; save() }
+                explore(dt, tapped)
             }
             State.BOSSES_MENU -> if (tapped) {
                 if (onMenu()) { goBack(); return }
@@ -262,6 +249,87 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
                 State.PAUSED, State.OVER -> null
             },
         )
+    }
+
+    /** Left thumb walks, right thumb looks around, and the big button sprays. */
+    private fun explore(dt: Float, tapped: Boolean) {
+        val a = adventure
+        val h = viewport.worldHeight
+        var fire = false
+        var moveSeen = false
+        var lookSeen = false
+        for (pointer in 0 until 5) {
+            if (!Gdx.input.isTouched(pointer)) continue
+            viewport.unproject(finger.set(Gdx.input.getX(pointer).toFloat(), Gdx.input.getY(pointer).toFloat()))
+            val onFire = finger.dst(FIRE_X, FIRE_Y) < 110f
+            val onMentos = skin.isCola && finger.dst(MENTOS_X, MENTOS_Y_3D) < 75f
+            when {
+                pointer == movePointer -> { moveNow.set(finger); moveSeen = true }
+                pointer == lookPointer -> {
+                    // Dragging the fire button aims while spraying.
+                    a.yaw -= (finger.x - lookLast.x) * 0.0055f
+                    a.pitch = (a.pitch + (finger.y - lookLast.y) * 0.004f).coerceIn(-0.6f, 0.6f)
+                    lookLast.set(finger)
+                    lookSeen = true
+                    if (fireHeld) fire = true
+                }
+                onMentos -> pourMentos(free = false)
+                finger.x < W / 2 && finger.y < h * 0.55f && !onFire -> {
+                    movePointer = pointer
+                    moveStart.set(finger)
+                    moveNow.set(finger)
+                    moveSeen = true
+                }
+                finger.y < h - 90f -> {
+                    lookPointer = pointer
+                    lookLast.set(finger)
+                    lookSeen = true
+                    fireHeld = onFire
+                    if (onFire) fire = true
+                }
+            }
+        }
+        if (!moveSeen) movePointer = -1
+        if (!lookSeen) { lookPointer = -1; fireHeld = false }
+
+        var forward = 0f
+        var right = 0f
+        if (movePointer >= 0) {
+            right = ((moveNow.x - moveStart.x) / 90f).coerceIn(-1f, 1f)
+            forward = ((moveNow.y - moveStart.y) / 90f).coerceIn(-1f, 1f)
+        }
+        // Keyboard for trying the game on a computer.
+        if (Gdx.input.isKeyPressed(Input.Keys.W)) forward = 1f
+        if (Gdx.input.isKeyPressed(Input.Keys.S)) forward = -1f
+        if (Gdx.input.isKeyPressed(Input.Keys.A)) right = -1f
+        if (Gdx.input.isKeyPressed(Input.Keys.D)) right = 1f
+        if (Gdx.input.isKeyPressed(Input.Keys.SPACE)) fire = true
+        if (skin.isCola && Gdx.input.isKeyJustPressed(Input.Keys.M)) pourMentos(free = false)
+        if (demo != null) {
+            // Spray the far bullseye, then walk on.
+            val b = a.bullseyes[2]
+            if (time < 9f) {
+                a.yaw = MathUtils.atan2(a.x - b.x, a.z - b.z) + 0.02f
+                fire = true
+            } else { a.yaw = 0f; forward = 1f; fire = !a.dry }
+        }
+
+        a.walk(dt, forward, right)
+        scene.aimCamera(a, viewport.screenWidth.toFloat(), viewport.screenHeight.toFloat())
+        scene.aimPoint(a, aim)
+        val opened = a.opened
+        a.strength = strength()
+        a.geyser = mentos.erupting > 0f
+        a.update(dt, fire, aim.x, aim.y, aim.z)
+        charge(a.hits)
+        // Cash for each crate smashed and a bigger payout for each wall, more in later worlds.
+        wallet.earn((a.smashed - seenSmashed) * 5L * (a.area.coerceAtLeast(0) / AREAS_PER_PLACE + 1))
+        seenSmashed = a.smashed
+        if (a.opened > opened) wallet.earn(a.opened * 100L)
+        shooting = a.geyser || fire && !a.dry
+        audio.play(a.sounds, dt)
+        saveTimer += dt
+        if (saveTimer > 5f || a.opened != opened) { saveTimer = 0f; save() }
     }
 
     private fun updateFight(dt: Float, touching: Boolean, tapped: Boolean) {
@@ -378,56 +446,64 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
     private fun drawAdventure() {
         val a = adventure
         val h = viewport.worldHeight
-        val theme = THEMES[a.place]
-        ScreenUtils.clear(theme.sky)
+        scene.aimCamera(a, viewport.screenWidth.toFloat(), viewport.screenHeight.toFloat())
+        scene.draw(a, skin, time, shooting, mentos.pouring)
+
+        viewport.apply()
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.projectionMatrix = viewport.camera.combined
         shapes.begin(ShapeType.Filled)
-        drawScenery(a.place, h)
-        shapes.color = theme.ground
-        shapes.rect(-200f, 0f, W + 400f, GARDEN_Y)
-        if (a.wallStanding) drawWall(theme)
-        for (b in a.blocks) if (b.alive) drawBlock(b, theme)
-        val size = 8f + (a.damage / 8f).coerceAtMost(8f)
-        for (d in a.drops) drawDrop(d, size)
-        for (p in a.puffs) {
-            if (p.steam) shapes.color = theme.block.cpy().apply { this.a = (p.life * 2f).coerceAtMost(1f) }
-            else shapes.setColor(0.75f, 0.9f, 1f, p.life * 3f)
-            shapes.circle(p.x, p.y, 5f + p.life * 14f, 10)
-        }
-        drawBottle(a.water, a.place, false)
+        shapes.setColor(0f, 0.08f, 0.18f, 0.5f)
+        shapes.rect(-200f, h - 215f, W + 400f, 215f)
+        // Crosshair where the camera is looking: the middle of the screen.
+        shapes.setColor(1f, 1f, 1f, 0.9f)
+        shapes.rect(W / 2 - 18f, h / 2 - 2f, 36f, 4f)
+        shapes.rect(W / 2 - 2f, h / 2 - 18f, 4f, 36f)
+        // Walking stick.
+        val cx = if (movePointer >= 0) moveStart.x else 130f
+        val cy = if (movePointer >= 0) moveStart.y else 190f
+        shapes.setColor(1f, 1f, 1f, 0.2f)
+        shapes.circle(cx, cy, 95f)
+        shapes.setColor(1f, 1f, 1f, 0.6f)
+        val knob = finger.set(0f, 0f)
+        if (movePointer >= 0) knob.set(moveNow).sub(moveStart).limit(90f)
+        shapes.circle(cx + knob.x, cy + knob.y, 40f)
+        shapes.setColor(0.1f, 0.5f, 0.95f, if (shooting) 0.95f else 0.7f)
+        shapes.circle(FIRE_X, FIRE_Y, 100f)
         drawBar(a.water / 100f, if (a.dry) Color.SCARLET else Color(0.25f, 0.7f, 1f, 1f), 26f)
-        shapes.setColor(0f, 0.1f, 0.2f, 0.55f)
-        shapes.rect(-200f, h - 250f, W + 400f, 250f)
-        if (a.wallStanding) drawBar(
+        if (a.wall >= 0) drawBar(
             (a.power.toFloat() / a.need).coerceAtMost(1f),
-            if (a.strongEnough) Color.LIME else Color.GOLD, h - 235f,
+            if (a.strongEnough) Color.LIME else Color.GOLD, h - 205f,
         )
-        shapes.setColor(1f, 1f, 1f, 0.85f)
-        if (a.canGoBack) shapes.triangle(20f, 360f, 90f, 410f, 90f, 310f)
-        if (a.canGoOn) shapes.triangle(W - 20f, 360f, W - 90f, 410f, W - 90f, 310f)
-        drawMentosButton()
+        drawMentosButton(MENTOS_Y_3D)
         shapes.end()
 
         batch.projectionMatrix = viewport.camera.combined
         batch.begin()
-        bottleLabel()
-        mentosText()
         menuText(h)
         soundText(h)
-        text(PLACES[a.place].name, h - 30f, 2.6f)
-        text(PLACES[a.place].areas[a.areaInPlace], h - 80f, 2f)
-        text("POWER ${a.power}", h - 125f, 3.4f)
-        text("Cash $${wallet.cash}", h - 270f, 1.8f)
-        val gate = a.areaInPlace == AREAS_PER_PLACE - 1
-        val label = when {
-            !a.wallStanding -> "Wall broken. +${GAINS[a.area]} power per hit"
-            a.strongEnough -> if (gate) "BLAST THE WORLD GATE!" else "BLAST THE WALL!"
-            else -> "${if (gate) "World gate" else "Wall"} needs ${a.need}"
-        }
-        text(label, h - 180f, 2f)
-        if (a.messageTime > 0f) text(a.message, h * 0.33f, 2.8f)
+        val area = a.area
+        val title = if (area < 0) "TRAINING YARD"
+        else "${PLACES[area / AREAS_PER_PLACE].name}: ${PLACES[area / AREAS_PER_PLACE].areas[area % AREAS_PER_PLACE]}"
+        text(title, h - 30f, 1.9f)
+        text("POWER ${a.power}", h - 75f, 3f)
+        val gate = a.wall >= 0 && a.wall % AREAS_PER_PLACE == AREAS_PER_PLACE - 1
+        val wallName = if (gate) "world gate" else "wall"
+        text(
+            when {
+                a.wall < 0 -> "Every wall is broken"
+                a.strongEnough -> "Walk ahead and blast the $wallName!"
+                else -> "Next $wallName needs ${a.need}"
+            },
+            h - 130f, 1.7f,
+        )
+        val extra = if (area < 0) "   Target score ${a.trainingScore}" else ""
+        text("Cash $${wallet.cash}$extra", h - 230f, 1.6f)
+        if (a.messageTime > 0f) text(a.message, h * 0.66f, 2.4f)
         if (a.dry) text("Empty! Refilling...", 75f, 1.8f)
+        cardText("SPRAY", FIRE_X, FIRE_Y + 14f, 2.2f)
+        cardText("MOVE", 130f, 80f, 1.4f)
+        mentosText(MENTOS_Y_3D)
         batch.end()
     }
 
@@ -451,26 +527,26 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
         batch.transformMatrix = batch.transformMatrix.idt()
     }
 
-    private fun drawMentosButton() {
+    private fun drawMentosButton(y: Float = MENTOS_Y) {
         if (!skin.isCola) return
         shapes.setColor(0f, 0.1f, 0.2f, 0.7f)
         shapes.circle(MENTOS_X, MENTOS_Y, 66f)
         shapes.color = if (mentos.ready) Color.valueOf("e41e26") else Color.GRAY
         shapes.circle(MENTOS_X, MENTOS_Y, 56f + if (mentos.ready) sin(time * 8f) * 5f else 0f)
         shapes.color = Color.WHITE
-        shapes.circle(MENTOS_X, MENTOS_Y + 12f, 20f)
+        shapes.circle(MENTOS_X, y + 12f, 20f)
         shapes.setColor(0f, 0f, 0f, 0.5f)
-        shapes.rect(MENTOS_X - 55f, MENTOS_Y - 90f, 110f, 14f)
+        shapes.rect(MENTOS_X - 55f, y - 90f, 110f, 14f)
         shapes.color = Color.WHITE
         val level = if (mentos.erupting > 0f) mentos.erupting / GEYSER_TIME else mentos.charge
-        shapes.rect(MENTOS_X - 55f, MENTOS_Y - 90f, 110f * level, 14f)
+        shapes.rect(MENTOS_X - 55f, y - 90f, 110f * level, 14f)
     }
 
-    private fun mentosText() {
+    private fun mentosText(y: Float = MENTOS_Y) {
         if (!skin.isCola || !playing()) return
         font.data.setScale(1.4f)
         font.color = Color.WHITE
-        font.draw(batch, "MENTOS", MENTOS_X - 40f, MENTOS_Y - 18f)
+        font.draw(batch, "MENTOS", MENTOS_X - 40f, y - 18f)
     }
 
     private fun drawFight() {
@@ -598,71 +674,6 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
         font.color = Color.WHITE
         layout.setText(font, value)
         font.draw(batch, layout, centre - layout.width / 2, y)
-    }
-
-    private fun drawScenery(place: Int, h: Float) {
-        when (place) {
-            0 -> {
-                shapes.setColor(1f, 0.92f, 0.4f, 1f)
-                shapes.circle(610f, h - 560f, 60f)
-            }
-            1 -> {
-                shapes.setColor(0.55f, 0.68f, 0.85f, 1f)
-                shapes.triangle(-80f, GARDEN_Y, 220f, 760f, 520f, GARDEN_Y)
-                shapes.triangle(280f, GARDEN_Y, 560f, 900f, 840f, GARDEN_Y)
-                shapes.color = Color.WHITE
-                shapes.triangle(172f, 669f, 220f, 760f, 268f, 669f)
-                shapes.triangle(518f, 791f, 560f, 900f, 602f, 791f)
-            }
-            2 -> {
-                shapes.setColor(0.35f, 0.18f, 0.16f, 1f)
-                for (i in 0 until 7) shapes.triangle(i * 120f - 40f, h, i * 120f + 80f, h, i * 120f + 20f, h - 420f - i % 3 * 60f)
-                shapes.setColor(1f, 0.45f, 0.1f, 1f)
-                for (i in 0 until 12) shapes.circle(i * 68f, GARDEN_Y + sin(time * 2f + i) * 10f, 30f)
-            }
-            else -> {
-                for (i in 0 until 60) {
-                    shapes.setColor(1f, 1f, 1f, 0.5f + sin(time * 3f + i) * 0.4f)
-                    shapes.circle(i * 137f % W, GARDEN_Y + i * 251f % (h - GARDEN_Y), 3f, 6)
-                }
-                shapes.setColor(0.75f, 0.55f, 0.95f, 1f)
-                shapes.circle(140f, h - 560f, 70f)
-            }
-        }
-    }
-
-    private fun drawBlock(b: Block, theme: Theme) {
-        val wobble = if (b.hit > 0f) MathUtils.random(-4f, 4f) else 0f
-        val x = b.x + wobble
-        shapes.color = theme.edge
-        shapes.rect(x - 62f, b.y - 62f, 124f, 124f)
-        shapes.color = if (b.hit > 0f) Color.WHITE else theme.block
-        shapes.rect(x - 52f, b.y - 52f, 104f, 104f)
-        shapes.color = theme.edge
-        shapes.rectLine(x - 50f, b.y - 50f, x + 50f, b.y + 50f, 8f)
-        shapes.rectLine(x - 50f, b.y + 50f, x + 50f, b.y - 50f, 8f)
-        shapes.setColor(0f, 0f, 0f, 0.6f)
-        shapes.rect(x - 62f, b.y - 82f, 124f, 10f)
-        shapes.color = Color.LIME
-        shapes.rect(x - 62f, b.y - 82f, 124f * (b.hp / b.maxHp).coerceIn(0f, 1f), 10f)
-    }
-
-    private fun drawWall(theme: Theme) {
-        val y = adventure.wallBottom
-        val gate = adventure.areaInPlace == AREAS_PER_PLACE - 1
-        shapes.color = theme.edge
-        shapes.rect(-200f, y, W + 400f, WALL_HEIGHT)
-        shapes.color = if (gate) Color.GOLD else theme.block
-        for (row in 0 until 3) for (i in -1 until 8) {
-            shapes.rect(i * 110f + row % 2 * 55f, y + row * 36f + 4f, 102f, 30f)
-        }
-        // Cracks spread as the wall takes hits.
-        shapes.color = Color.BLACK
-        for (i in 0 until adventure.wallHits / 6) {
-            val x = 60f + i * 263f % 600f
-            shapes.rectLine(x, y + WALL_HEIGHT, x + 25f, y + 55f, 6f)
-            shapes.rectLine(x + 25f, y + 55f, x - 5f, y, 6f)
-        }
     }
 
     private fun drawBar(level: Float, color: Color, y: Float) {
@@ -805,7 +816,7 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
             State.TITLE -> {
                 text("SPLASH PATROL", h * 0.82f, 5f)
                 text("Hold to squirt. Lift to refill.", h * 0.74f, 2.4f)
-                val titles = listOf("EXPLORE WORLDS", "BOSS BATTLES", "GARDEN DEFENSE", "BOTTLE SKINS")
+                val titles = listOf("3D WORLD", "BOSS BATTLES", "GARDEN DEFENSE", "BOTTLE SKINS")
                 val notes = listOf("Power ${adventure.power}", "Beaten $beaten of ${BOSSES.size}", "Best $best", "${skin.name}  |  $${wallet.cash}")
                 for (i in 0..3) {
                     text(titles[i], button(i).start + 90f, 2.8f)
@@ -840,19 +851,14 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
         batch.dispose()
         font.dispose()
         audio.dispose()
+        scene.dispose()
     }
 }
 
 private const val MENTOS_X = W - 80f
 private const val MENTOS_Y = 170f
+private const val MENTOS_Y_3D = 390f
+private const val FIRE_X = W - 130f
+private const val FIRE_Y = 190f
 
 private val BOSS_SKIES = listOf("5a2b26", "1f4a3a", "7fa6d6", "5b4a3a", "2c3350", "4a1414", "33405c", "150a2e")
-
-private class Theme(val sky: Color, val ground: Color, val block: Color, val edge: Color)
-
-private val THEMES = listOf(
-    Theme(Color.valueOf("9ed6f5"), Color.valueOf("5ca84c"), Color.valueOf("d89a4e"), Color.valueOf("7a4a22")),
-    Theme(Color.valueOf("b9cdea"), Color.valueOf("eef6ff"), Color.valueOf("8fe3f5"), Color.valueOf("3a7fa8")),
-    Theme(Color.valueOf("4a2a2a"), Color.valueOf("2b1a1a"), Color.valueOf("e2622b"), Color.valueOf("6b1f10")),
-    Theme(Color.valueOf("12133a"), Color.valueOf("3b3566"), Color.valueOf("b36bea"), Color.valueOf("4d1f80")),
-)
