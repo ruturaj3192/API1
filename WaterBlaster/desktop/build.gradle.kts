@@ -14,4 +14,4 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 application { mainClass.set("com.splashpatrol.game.DesktopLauncherKt") }
 // Desktop build is only a development convenience (run/test the game on a computer); the real app is :android.
 if (System.getProperty("os.name").lowercase().contains("mac")) application { applicationDefaultJvmArgs = listOf("-XstartOnFirstThread") }
-tasks.named<JavaExec>("run") { isIgnoreExitValue = true }
+tasks.named<JavaExec>("run") { isIgnoreExitValue = true; System.getProperty("save.dir")?.let { jvmArgs("-Duser.home=$it") } }

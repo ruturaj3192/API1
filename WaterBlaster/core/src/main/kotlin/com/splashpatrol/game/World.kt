@@ -18,6 +18,14 @@ enum class Kind(val radius: Float, val hp: Float, val speed: Float, val points: 
     BLAZE(70f, 22f, 42f, 80),
 }
 
+/** A drop arced so that it passes through the target point despite gravity. */
+fun dropToward(x: Float, y: Float): Drop {
+    val dx = x - NOZZLE_X
+    val dy = y - NOZZLE_Y
+    val t = max(0.12f, sqrt(dx * dx + dy * dy) / 1500f)
+    return Drop(NOZZLE_X, NOZZLE_Y, dx / t, (dy - 0.5f * GRAVITY * t * t) / t)
+}
+
 class Imp(val kind: Kind, var x: Float, var y: Float, val speed: Float, val phase: Float) {
     var hp = kind.hp
     var hit = 0f
@@ -93,11 +101,7 @@ class World(private val rng: Random = Random.Default) {
     private fun shoot(aimX: Float, aimY: Float, spread: Float) {
         val tx = aimX + spread + rng.nextFloat() * 24f - 12f
         val ty = max(aimY, NOZZLE_Y + 40f) + rng.nextFloat() * 24f - 12f
-        val dx = tx - NOZZLE_X
-        val dy = ty - NOZZLE_Y
-        // Arc the stream so it passes through the finger despite gravity.
-        val t = max(0.12f, sqrt(dx * dx + dy * dy) / 1500f)
-        drops.add(Drop(NOZZLE_X, NOZZLE_Y, dx / t, (dy - 0.5f * GRAVITY * t * t) / t))
+        drops.add(dropToward(tx, ty))
     }
 
     private fun spawn(dt: Float) {
