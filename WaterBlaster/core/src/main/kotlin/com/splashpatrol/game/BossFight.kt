@@ -20,14 +20,14 @@ class BossInfo(
 )
 
 val BOSSES = listOf(
-    BossInfo("Big Ember", 150f, 105f, 150f, 0.8f, 2.2f, 1, 170f, 100),
-    BossInfo("Slime King", 230f, 120f, 190f, 0.7f, 1.8f, 1, 180f, 250),
-    BossInfo("Snow Grump", 320f, 110f, 200f, 0.9f, 2.4f, 2, 190f, 500),
-    BossInfo("Rock Crusher", 420f, 125f, 170f, 1.0f, 2.1f, 2, 210f, 1_000),
-    BossInfo("Storm Cloud", 500f, 115f, 240f, 1.3f, 2.6f, 3, 220f, 2_000),
-    BossInfo("Lava Wyrm", 620f, 115f, 230f, 1.4f, 2.3f, 3, 235f, 4_000),
-    BossInfo("Scrap Bot", 750f, 115f, 220f, 1.6f, 2.6f, 4, 245f, 8_000),
-    BossInfo("The Void Eye", 900f, 125f, 240f, 1.8f, 2.3f, 4, 260f, 16_000),
+    BossInfo("Big Ember", 230f, 105f, 180f, 1.0f, 1.8f, 2, 210f, 100),
+    BossInfo("Slime King", 340f, 115f, 210f, 0.9f, 1.6f, 2, 225f, 250),
+    BossInfo("Snow Grump", 460f, 105f, 220f, 1.2f, 1.9f, 3, 235f, 500),
+    BossInfo("Rock Crusher", 600f, 120f, 190f, 1.3f, 1.7f, 3, 255f, 1_000),
+    BossInfo("Storm Cloud", 720f, 110f, 250f, 1.7f, 1.9f, 4, 265f, 2_000),
+    BossInfo("Lava Wyrm", 880f, 110f, 245f, 1.8f, 1.7f, 4, 280f, 4_000),
+    BossInfo("Scrap Bot", 1_050f, 110f, 240f, 2.0f, 1.9f, 5, 290f, 8_000),
+    BossInfo("The Void Eye", 1_150f, 120f, 250f, 2.2f, 1.8f, 4, 300f, 16_000),
 )
 
 class Shot(var x: Float, var y: Float, val vx: Float, val vy: Float) { var hp = 2f }
@@ -110,18 +110,26 @@ class BossFight(val index: Int, power: Long = 0, private val rng: Random = Rando
     private fun attack(dt: Float) {
         attackTimer -= dt
         if (attackTimer > 0f) return
-        attackTimer = info.interval * if (enraged) 0.7f else 1f
+        attackTimer = info.interval * if (enraged) 0.65f else 1f
         sounds.add(Sfx.ROAR)
+        // Below half health every attack also hurls a fast fireball in from one side.
+        if (enraged) {
+            val side = if (rng.nextBoolean()) 40f else W - 40f
+            hurl(side, y, info.shotSpeed * 1.35f)
+        }
         for (i in 0 until info.volley) {
             val fromX = (x + (i - (info.volley - 1) / 2f) * 110f).coerceIn(50f, W - 50f)
             val fromY = y - info.radius * 0.6f
-            // Each shot heads for the bottle, the outer ones arriving from wider angles.
-            val dx = NOZZLE_X - fromX
-            val dy = NOZZLE_Y - fromY
-            val length = sqrt(dx * dx + dy * dy)
-            val speed = info.shotSpeed * (0.85f + rng.nextFloat() * 0.3f)
-            shots.add(Shot(fromX, fromY, dx / length * speed, dy / length * speed))
+            hurl(fromX, fromY, info.shotSpeed * (0.85f + rng.nextFloat() * 0.3f))
         }
+    }
+
+    /** Throws one fireball at the bottle. They don't all converge, so one stream can't catch them all. */
+    private fun hurl(fromX: Float, fromY: Float, speed: Float) {
+        val dx = NOZZLE_X + rng.nextFloat() * 220f - 110f - fromX
+        val dy = NOZZLE_Y - fromY
+        val length = sqrt(dx * dx + dy * dy)
+        shots.add(Shot(fromX, fromY, dx / length * speed, dy / length * speed))
     }
 
     private fun moveDrops(dt: Float) {

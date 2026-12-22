@@ -15,18 +15,42 @@ class BossFightTest {
         assertTrue(f.lost)
     }
 
-    @Test
-    fun everyBossCanBeBeatenWithTheSkinYouHaveByThen() {
-        for (i in BOSSES.indices) {
-            val f = BossFight(i, rng = Random(i))
-            f.strength = SKINS[i].strength
-            var frames = 0
-            while (!f.won && !f.lost && frames++ < 60 * 300) {
-                val threat = f.shots.minByOrNull { it.y }
-                f.update(dt, !f.dry, threat?.x ?: f.x, threat?.y ?: f.y)
+    /** Plays one fight, changing target only every [react] frames and aiming off by up to [error]. */
+    private fun play(i: Int, strength: Float, react: Int, error: Float, seed: Int): BossFight {
+        val f = BossFight(i, rng = Random(seed))
+        val wobble = Random(seed + 100)
+        f.strength = strength
+        var frames = 0
+        var x = f.x
+        var y = f.y
+        while (!f.won && !f.lost && frames < 60 * 300) {
+            if (frames % react == 0) {
+                // Deal with a fireball once it is low enough to matter, otherwise hit the boss.
+                val threat = f.shots.filter { it.y < 750f }.minByOrNull { it.y }
+                x = (threat?.x ?: f.x) + wobble.nextFloat() * 2 * error - error
+                y = (threat?.y ?: f.y) + wobble.nextFloat() * 2 * error - error
             }
-            println("${BOSSES[i].name}: won=${f.won} hearts=${f.hearts} seconds=${frames / 60}")
-            assertTrue(f.won, BOSSES[i].name)
+            f.update(dt, !f.dry, x, y)
+            frames++
+        }
+        return f
+    }
+
+    @Test
+    fun everyBossCanBeBeatenWithTheFreeSkin() {
+        for (i in BOSSES.indices) {
+            val wins = (0 until 10).count { play(i, 1f, 1, 0f, it).won }
+            println("sharp, free skin, ${BOSSES[i].name}: $wins/10")
+            assertTrue(wins > 0, BOSSES[i].name)
+        }
+    }
+
+    @Test
+    fun reportHowAnAverageAimFares() {
+        for (i in BOSSES.indices) {
+            val free = (0 until 20).count { play(i, 1f, 15, 35f, it).won }
+            val cola = (0 until 20).count { play(i, 2f, 15, 35f, it).won }
+            println("average, ${BOSSES[i].name}: free skin $free/20, best skin $cola/20")
         }
     }
 
