@@ -41,6 +41,11 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
     private lateinit var wallet: Wallet
     private var lastPrize = 0L
     private var seenSmashed = 0
+    private var seenWave = 0
+    private var seenBubble = false
+    private var seenDry = false
+    private var seenReady = false
+    private var seenRage = false
     private val skin get() = SKINS[skinIndex]
     private val mentos = Mentos()
     private var seenHits = 0
@@ -145,7 +150,7 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
                     else -> state = State.SKINS
                 }
             }
-            State.PAUSED -> if (tapped) state = State.PLAY
+            State.PAUSED -> if (tapped) { audio.click(); state = State.PLAY }
             State.OVER -> {
                 overFor += dt
                 if (overFor > 1f && tapped) startDefense()
@@ -178,8 +183,8 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
             State.EXPLORE -> {
                 val before = adventure.opened
                 if (tapped && onMenu()) { goBack(); return }
-                if (tapped && onArrow(left = true)) adventure.back()
-                if (tapped && onArrow(left = false)) adventure.goOn()
+                if (tapped && onArrow(left = true) && adventure.canGoBack) { adventure.back(); audio.play(Cue.STEP) }
+                if (tapped && onArrow(left = false) && adventure.canGoOn) { adventure.goOn(); audio.play(Cue.STEP) }
                 if (firing && (onArrow(true) && adventure.canGoBack || onArrow(false) && adventure.canGoOn)) firing = false
                 if (mentosButton(tapped)) firing = false
                 if (demo != null) {
@@ -212,14 +217,51 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
                 val picked = SKINS.indices.firstOrNull { inCard(skinCard(it)) }
                 if (picked != null) {
                     // Tap an owned skin to use it, or a priced one to buy and use it.
-                    if (wallet.owns(picked) || wallet.buy(picked)) { skinIndex = picked; audio.click(); save() }
-                    else audio.locked()
+                    val bought = wallet.buy(picked)
+                    if (wallet.owns(picked)) {
+                        skinIndex = picked
+                        audio.play(if (bought) Cue.BUY else Cue.CLICK)
+                        save()
+                    } else audio.locked()
                 }
             }
             State.BOSS -> updateFight(dt, firing, tapped)
         }
         if (mentos.update(if (playing()) dt else 0f)) audio.geyserStart()
         audio.spray(shooting)
+        cues()
+    }
+
+    /** Sounds for things that just changed, plus the right music for the screen. */
+    private fun cues() {
+        val f = fight
+        val dry = when (state) {
+            State.PLAY -> world.dry
+            State.EXPLORE -> adventure.dry
+            State.BOSS -> f?.dry == true
+            else -> false
+        }
+        if (seenDry && !dry && playing()) audio.play(Cue.REFILL)
+        seenDry = dry
+        if (state == State.PLAY) {
+            if (world.wave > seenWave) audio.play(Cue.WAVE)
+            if (world.bubble != null && !seenBubble) audio.play(Cue.BUBBLE)
+            seenWave = world.wave
+            seenBubble = world.bubble != null
+        }
+        if (mentos.ready && !seenReady && playing()) audio.play(Cue.READY)
+        seenReady = mentos.ready
+        val rage = state == State.BOSS && f != null && f.enraged && !f.won
+        if (rage && !seenRage) audio.play(Cue.RAGE)
+        seenRage = rage
+        audio.music(
+            when (state) {
+                State.TITLE, State.BOSSES_MENU, State.SKINS -> "menu"
+                State.PLAY, State.EXPLORE -> "play"
+                State.BOSS -> if (f == null || f.won || f.lost) null else "boss"
+                State.PAUSED, State.OVER -> null
+            },
+        )
     }
 
     private fun updateFight(dt: Float, touching: Boolean, tapped: Boolean) {
@@ -273,6 +315,8 @@ class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
 
     private fun startDefense() {
         resetPower()
+        seenWave = 0
+        seenBubble = false
         world = World()
         state = State.PLAY
     }

@@ -73,3 +73,40 @@ save("roar", mix(tone(0.4, 160, 70, 0.45, 1.5, square=True), noise(0.4, 0.8, 0.3
 # Mints plopping into the bottle, one after another.
 save("pour", [s for i in range(6) for s in tone(0.12, 1100 - i * 90, 300, 0.55) + [0.0] * int(RATE * 0.09)])
 save("geyser", mix(noise(2.5, 0.25, 0.55, 1.0), noise(2.5, 0.9, 0.6, 1.2), tone(1.2, 90, 500, 0.35, 1.0)))
+
+save("buy", notes([1319, 1760], 0.07, decay=0.8, volume=0.4) + tone(0.3, 2093, 2093, 0.4, 4.0))
+save("victory", notes([523, 523, 523, 659, 784, 659, 784], 0.11, decay=0.8, volume=0.45) + tone(0.6, 1047, 1047, 0.5, 2.0))
+save("wave", notes([392, 523, 659], 0.09, decay=1.0, volume=0.45, square=True))
+save("bubble", mix(tone(0.25, 600, 1400, 0.4, 1.0), tone(0.25, 900, 1900, 0.2, 1.0)))
+save("ready", notes([880, 1175, 1760], 0.08, decay=0.8, volume=0.4))
+save("refill", tone(0.18, 300, 900, 0.4, 1.0))
+save("rage", mix(tone(0.8, 90, 55, 0.6, 1.0, square=True), noise(0.8, 0.85, 0.5, 1.0)))
+save("step", mix(tone(0.14, 300, 620, 0.35), noise(0.14, 0.6, 0.2)))
+
+
+def music(name, beat, bass, melody, drums):
+    """A seamless loop: every note has died away before the next step starts."""
+    hz = lambda semitone: 220.0 * 2 ** (semitone / 12)
+    out = []
+    for i, note in enumerate(melody):
+        length = int(RATE * beat)
+        step = [0.0] * length
+        parts = [tone(beat, hz(bass[i // 4 % len(bass)] - 12), hz(bass[i // 4 % len(bass)] - 12), 0.28, 1.5)]
+        if note is not None:
+            parts.append(tone(beat, hz(note), hz(note), 0.14, 2.5, square=True))
+        if drums:
+            parts.append(noise(0.05, 0.1, 0.12) if i % 2 else tone(0.1, 140, 45, 0.45))
+        for part in parts:
+            for k, v in enumerate(part[:length]):
+                step[k] += v
+        out += step
+    save(name, out)
+
+
+_ = None
+music("music_menu", 0.25, [3, 8, -4, -2],
+      [15, _, 19, _, 22, _, 19, _, 20, _, 24, _, 20, _, _, _, 8, _, 12, _, 15, _, 12, _, 10, _, 14, _, 17, _, 14, _], False)
+music("music_play", 0.19, [0, 0, 5, 7],
+      [12, _, 16, 19, _, 16, 12, _, 12, 16, 19, 24, _, 19, 16, _, 17, _, 21, 24, _, 21, 17, _, 19, _, 23, 26, 23, _, 19, _], True)
+music("music_boss", 0.16, [0, -4, -5, -2],
+      [12, 12, 15, 12, 18, 12, 17, 15, 8, 8, 12, 8, 15, 8, 14, 12, 7, 7, 11, 7, 14, 7, 13, 11, 10, 10, 14, 10, 17, 14, 19, 22], True)

@@ -1,24 +1,29 @@
 package com.splashpatrol.game
 
 import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.audio.Music
 import com.badlogic.gdx.audio.Sound
 
-/** Loads and plays the effects, and runs the spray hiss while water is flowing. */
+/** One-off sounds for things the screen notices, as opposed to the rules' [Sfx]. */
+enum class Cue { CLICK, OVER, POUR, GEYSER, BUY, WAVE, BUBBLE, READY, REFILL, RAGE, STEP }
+
+/** Loads and plays the effects and music, and runs the spray hiss while water is flowing. */
 class Audio {
     private val names = Sfx.values().associateWith { it.name.lowercase() }
     private val effects = names.mapValues { load(it.value) }
     private val spray = load("spray")
-    private val click = load("click")
-    private val over = load("over")
-    private val pour = load("pour")
-    private val geyser = load("geyser")
+    private val cues = Cue.values().associateWith { load(it.name.lowercase()) }
+    private val tracks = listOf("menu", "play", "boss").associateWith {
+        Gdx.audio.newMusic(Gdx.files.internal("sounds/music_$it.wav")).apply { isLooping = true; volume = 0.3f }
+    }
+    private var track: Music? = null
     private val wait = HashMap<Sfx, Float>()
     private var spraying = -1L
 
     var muted = false
         set(value) {
             field = value
-            if (value) stopSpray()
+            if (value) { stopSpray(); music(null) }
         }
 
     private fun load(name: String): Sound = Gdx.audio.newSound(Gdx.files.internal("sounds/$name.wav"))
@@ -50,18 +55,26 @@ class Audio {
         spraying = -1L
     }
 
+    /** Switches the background loop to "menu", "play" or "boss"; null for quiet. */
+    fun music(name: String?) {
+        val next = if (muted) null else name?.let { tracks.getValue(it) }
+        if (next === track) return
+        track?.stop()
+        track = next
+        track?.play()
+    }
+
     fun locked() { if (!muted) effects.getValue(Sfx.LOCKED).play(0.7f) }
-    fun click() { if (!muted) click.play(0.6f) }
-    fun gameOver() { if (!muted) over.play(0.8f) }
-    fun pour() { if (!muted) pour.play(0.9f) }
-    fun geyserStart() { if (!muted) geyser.play(0.9f) }
+    fun play(cue: Cue) { if (!muted) cues.getValue(cue).play(0.8f) }
+    fun click() = play(Cue.CLICK)
+    fun gameOver() = play(Cue.OVER)
+    fun pour() = play(Cue.POUR)
+    fun geyserStart() = play(Cue.GEYSER)
 
     fun dispose() {
         effects.values.forEach { it.dispose() }
         spray.dispose()
-        click.dispose()
-        over.dispose()
-        pour.dispose()
-        geyser.dispose()
+        cues.values.forEach { it.dispose() }
+        tracks.values.forEach { it.dispose() }
     }
 }

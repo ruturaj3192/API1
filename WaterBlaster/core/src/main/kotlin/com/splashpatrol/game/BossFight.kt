@@ -152,7 +152,7 @@ class BossFight(val index: Int, power: Long = 0, private val rng: Random = Rando
                     hit = 0.08f
                     landed(d)
                     if (won) {
-                        sounds.add(Sfx.WALL)
+                        sounds.add(Sfx.VICTORY)
                         repeat(90) { burst(x + rng.nextFloat() * 200f - 100f, y + rng.nextFloat() * 200f - 100f, 1, true) }
                     }
                     it.remove()

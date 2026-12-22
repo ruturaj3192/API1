@@ -13,7 +13,7 @@ const val NOZZLE_Y = 200f
 const val GRAVITY = -900f
 
 /** Things the rules want heard; the screen plays and clears them each frame. */
-enum class Sfx { HIT, SMASH, WALL, LOCKED, POWERUP, EMPTY, SPLAT, OUCH, ROAR }
+enum class Sfx { HIT, SMASH, WALL, LOCKED, POWERUP, EMPTY, SPLAT, OUCH, ROAR, VICTORY }
 
 val SINGLE = floatArrayOf(0f)
 val GEYSER_SPREAD = floatArrayOf(-130f, -65f, 0f, 65f, 130f)
