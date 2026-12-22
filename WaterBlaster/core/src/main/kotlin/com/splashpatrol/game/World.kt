@@ -13,7 +13,10 @@ const val NOZZLE_Y = 200f
 const val GRAVITY = -900f
 
 /** Things the rules want heard; the screen plays and clears them each frame. */
-enum class Sfx { HIT, SMASH, WALL, LOCKED, POWERUP, EMPTY, SPLAT, OUCH }
+enum class Sfx { HIT, SMASH, WALL, LOCKED, POWERUP, EMPTY, SPLAT, OUCH, ROAR }
+
+val SINGLE = floatArrayOf(0f)
+val GEYSER_SPREAD = floatArrayOf(-130f, -65f, 0f, 65f, 130f)
 
 enum class Kind(val radius: Float, val hp: Float, val speed: Float, val points: Int) {
     SPARK(30f, 2f, 125f, 15),
@@ -45,6 +48,9 @@ class World(private val rng: Random = Random.Default) {
     val drops = ArrayList<Drop>()
     val puffs = ArrayList<Puff>()
     var bubble: Bubble? = null
+    var hits = 0
+    var strength = 1f
+    var geyser = false
     val sounds = LinkedHashSet<Sfx>()
 
     var water = 100f
@@ -84,15 +90,18 @@ class World(private val rng: Random = Random.Default) {
     private fun spray(dt: Float, firing: Boolean, aimX: Float, aimY: Float) {
         fireTimer -= dt
         val canFire = soak > 0f || (!dry && water > 0f)
-        if (firing && canFire) {
-            if (soak <= 0f) {
+        if (geyser || (firing && canFire)) {
+            if (soak <= 0f && !geyser) {
                 water = max(0f, water - 20f * dt)
                 if (water <= 0f) { dry = true; sounds.add(Sfx.EMPTY) }
             }
             while (fireTimer <= 0f) {
-                fireTimer += 0.035f
-                shoot(aimX, aimY, 0f)
-                if (soak > 0f) { shoot(aimX, aimY, -90f); shoot(aimX, aimY, 90f) }
+                fireTimer += if (geyser) 0.022f else 0.035f
+                if (geyser) GEYSER_SPREAD.forEach { shoot(aimX, aimY, it) }
+                else {
+                    shoot(aimX, aimY, 0f)
+                    if (soak > 0f) { shoot(aimX, aimY, -90f); shoot(aimX, aimY, 90f) }
+                }
             }
         } else {
             fireTimer = max(fireTimer, 0f)
@@ -143,7 +152,8 @@ class World(private val rng: Random = Random.Default) {
             val b = bubble
             when {
                 target != null -> {
-                    target.hp -= 1f
+                    target.hp -= strength
+                    hits++
                     sounds.add(Sfx.HIT)
                     target.hit = 0.1f
                     target.y += 1.5f

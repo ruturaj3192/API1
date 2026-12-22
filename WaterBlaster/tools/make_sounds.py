@@ -69,3 +69,7 @@ save("splat", mix(tone(0.18, 500, 120, 0.55), noise(0.22, 0.45, 0.45)))
 save("ouch", tone(0.45, 400, 110, 0.6, 1.5, square=True))
 save("over", notes([392, 330, 262, 196], 0.22, decay=1.5, volume=0.5))
 save("click", tone(0.06, 660, 990, 0.45))
+save("roar", mix(tone(0.4, 160, 70, 0.45, 1.5, square=True), noise(0.4, 0.8, 0.35, 1.5)))
+# Mints plopping into the bottle, one after another.
+save("pour", [s for i in range(6) for s in tone(0.12, 1100 - i * 90, 300, 0.55) + [0.0] * int(RATE * 0.09)])
+save("geyser", mix(noise(2.5, 0.25, 0.55, 1.0), noise(2.5, 0.9, 0.6, 1.2), tone(1.2, 90, 500, 0.35, 1.0)))

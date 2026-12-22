@@ -9,5 +9,5 @@ fun main(args: Array<String>) {
         setWindowedMode(450, 800)
         setForegroundFPS(60)
     }
-    Lwjgl3Application(SplashGame(demo = "demo" in args), config)
+    Lwjgl3Application(SplashGame(demo = args.firstOrNull()), config)
 }

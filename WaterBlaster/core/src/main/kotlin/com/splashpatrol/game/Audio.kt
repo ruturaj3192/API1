@@ -10,6 +10,8 @@ class Audio {
     private val spray = load("spray")
     private val click = load("click")
     private val over = load("over")
+    private val pour = load("pour")
+    private val geyser = load("geyser")
     private val wait = HashMap<Sfx, Float>()
     private var spraying = -1L
 
@@ -48,13 +50,18 @@ class Audio {
         spraying = -1L
     }
 
+    fun locked() { if (!muted) effects.getValue(Sfx.LOCKED).play(0.7f) }
     fun click() { if (!muted) click.play(0.6f) }
     fun gameOver() { if (!muted) over.play(0.8f) }
+    fun pour() { if (!muted) pour.play(0.9f) }
+    fun geyserStart() { if (!muted) geyser.play(0.9f) }
 
     fun dispose() {
         effects.values.forEach { it.dispose() }
         spray.dispose()
         click.dispose()
         over.dispose()
+        pour.dispose()
+        geyser.dispose()
     }
 }

@@ -66,6 +66,13 @@ class Adventure(
     val sounds = LinkedHashSet<Sfx>()
     var blocks = makeBlocks()
         private set
+    var hits = 0
+    var smashed = 0
+        private set
+    var strength = 1f
+    var geyser = false
+
+    fun reward(amount: Long) { power += amount }
 
     val place get() = area / AREAS_PER_PLACE
     val areaInPlace get() = area % AREAS_PER_PLACE
@@ -114,15 +121,17 @@ class Adventure(
 
     private fun spray(dt: Float, firing: Boolean, aimX: Float, aimY: Float) {
         fireTimer -= dt
-        if (firing && !dry) {
-            water = max(0f, water - 18f * dt)
-            if (water <= 0f) { dry = true; sounds.add(Sfx.EMPTY) }
+        if (geyser || (firing && !dry)) {
+            if (!geyser) water = max(0f, water - 18f * dt)
+            if (water <= 0f && !dry) { dry = true; sounds.add(Sfx.EMPTY) }
             while (fireTimer <= 0f) {
-                fireTimer += 0.035f
-                drops.add(dropToward(
-                    aimX + rng.nextFloat() * 24f - 12f,
-                    max(aimY, NOZZLE_Y + 40f) + rng.nextFloat() * 24f - 12f,
-                ))
+                fireTimer += if (geyser) 0.022f else 0.035f
+                for (stream in if (geyser) GEYSER_SPREAD else SINGLE) {
+                    drops.add(dropToward(
+                        aimX + stream + rng.nextFloat() * 24f - 12f,
+                        max(aimY, NOZZLE_Y + 40f) + rng.nextFloat() * 24f - 12f,
+                    ))
+                }
             }
         } else {
             fireTimer = max(fireTimer, 0f)
@@ -158,12 +167,14 @@ class Adventure(
 
     private fun hitBlock(b: Block, d: Drop) {
         power += GAINS[area]
-        b.hp -= damage
+        hits++
+        b.hp -= damage * strength
         b.hit = 0.08f
         sounds.add(Sfx.HIT)
         burst(d.x, d.y, 1, false)
         if (b.hp <= 0f) {
             power += GAINS[area] * 15
+            smashed++
             b.respawn = 1.5f
             sounds.add(Sfx.SMASH)
             burst(b.x, b.y, 24, true)
@@ -180,6 +191,7 @@ class Adventure(
         }
         power += GAINS[area]
         wallHits++
+        hits++
         sounds.add(Sfx.HIT)
         return wallHits == WALL_HITS
     }

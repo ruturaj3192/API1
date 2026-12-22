@@ -17,9 +17,9 @@ import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 import kotlin.math.sin
 
-/** [demo] plays by itself; the desktop build uses it to check the game on screen. */
-class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
-    private enum class State { TITLE, PLAY, PAUSED, OVER, EXPLORE }
+/** [demo] names a screen that plays by itself; the desktop build uses it to check the game. */
+class SplashGame(private val demo: String? = null) : ApplicationAdapter() {
+    private enum class State { TITLE, PLAY, PAUSED, OVER, EXPLORE, BOSSES_MENU, BOSS, SKINS }
 
     private lateinit var shapes: ShapeRenderer
     private lateinit var batch: SpriteBatch
@@ -33,6 +33,17 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
     private lateinit var audio: Audio
     private lateinit var blaster: Blaster
     private var shooting = false
+    private lateinit var bossArt: BossArt
+    private var fight: BossFight? = null
+    private var fightOver = 0f
+    private var beaten = 0
+    private var skinIndex = 0
+    private lateinit var wallet: Wallet
+    private var lastPrize = 0L
+    private var seenSmashed = 0
+    private val skin get() = SKINS[skinIndex]
+    private val mentos = Mentos()
+    private var seenHits = 0
     private var state = State.TITLE
     private var best = 0
     private var time = 0f
@@ -43,6 +54,7 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
     override fun create() {
         shapes = ShapeRenderer()
         blaster = Blaster(shapes)
+        bossArt = BossArt(shapes)
         audio = Audio()
         audio.muted = Gdx.app.getPreferences("splash-patrol").getBoolean("muted", false)
         batch = SpriteBatch()
@@ -52,14 +64,27 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         best = Gdx.app.getPreferences("splash-patrol").getInteger("best", 0)
         val saved = Gdx.app.getPreferences("splash-patrol")
         adventure = Adventure(saved.getLong("power", 0), saved.getInteger("opened", 0))
+        beaten = saved.getInteger("beaten", 0).coerceIn(0, BOSSES.size)
+        wallet = Wallet(saved.getLong("cash", 0), saved.getInteger("owned", (1 shl (beaten + 1)) - 1))
+        skinIndex = saved.getInteger("skin", 0).coerceIn(0, SKINS.lastIndex)
+        if (!wallet.owns(skinIndex)) skinIndex = 0
         Gdx.input.setCatchKey(Input.Keys.BACK, true)
-        if (demo) state = State.EXPLORE
+        when {
+            demo == "demo" -> state = State.EXPLORE
+            demo == "skins" -> state = State.SKINS
+            demo == "bosses" -> state = State.BOSSES_MENU
+            demo?.startsWith("boss") == true -> startFight(demo.removePrefix("boss").toInt())
+        }
     }
 
     private fun save() {
         Gdx.app.getPreferences("splash-patrol")
             .putLong("power", adventure.power)
             .putInteger("opened", adventure.opened)
+            .putInteger("beaten", beaten)
+            .putInteger("skin", skinIndex)
+            .putLong("cash", wallet.cash)
+            .putInteger("owned", wallet.owned)
             .flush()
     }
 
@@ -79,9 +104,16 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         viewport.apply()
         world.height = viewport.worldHeight
         adventure.height = viewport.worldHeight
+        fight?.height = viewport.worldHeight
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACK)) goBack()
         update(dt)
-        if (state == State.EXPLORE) drawAdventure() else draw()
+        when (state) {
+            State.EXPLORE -> drawAdventure()
+            State.BOSS -> drawFight()
+            State.BOSSES_MENU -> drawBossMenu()
+            State.SKINS -> drawSkins()
+            else -> draw()
+        }
     }
 
     private fun update(dt: Float) {
@@ -104,24 +136,39 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         }
         when (state) {
             State.TITLE -> if (tapped) {
-                if (aimY in exploreButton(viewport.worldHeight)) { audio.click(); state = State.EXPLORE }
-                else if (aimY in defenseButton(viewport.worldHeight)) { audio.click(); world = World(); state = State.PLAY }
+                val picked = (0..3).firstOrNull { aimY in button(it) } ?: return
+                audio.click()
+                when (picked) {
+                    0 -> { resetPower(); state = State.EXPLORE }
+                    1 -> state = State.BOSSES_MENU
+                    2 -> startDefense()
+                    else -> state = State.SKINS
+                }
             }
             State.PAUSED -> if (tapped) state = State.PLAY
             State.OVER -> {
                 overFor += dt
-                if (overFor > 1f && tapped) { world = World(); state = State.PLAY }
+                if (overFor > 1f && tapped) startDefense()
             }
             State.PLAY -> {
-                if (tapped && onMenu()) { state = State.TITLE; return }
+                if (tapped && onMenu()) { goBack(); return }
+                // With the cola bottle, the gold bubble drops Mentos in.
+                if (skin.isCola && world.soak > 0f) pourMentos(free = true)
+                if (mentosButton(tapped)) firing = false
+                world.strength = strength()
+                world.geyser = mentos.erupting > 0f
                 world.update(dt, firing, aimX, aimY)
-                shooting = firing && (world.soak > 0f || !world.dry)
+                charge(world.hits)
+                shooting = world.geyser || firing && (world.soak > 0f || !world.dry)
                 audio.play(world.sounds, dt)
                 if (world.over) {
                     state = State.OVER
                     overFor = 0f
                     shooting = false
                     audio.gameOver()
+                    lastPrize = world.score / 10L
+                    wallet.earn(lastPrize)
+                    save()
                     if (world.score > best) {
                         best = world.score
                         Gdx.app.getPreferences("splash-patrol").putInteger("best", best).flush()
@@ -134,29 +181,139 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
                 if (tapped && onArrow(left = true)) adventure.back()
                 if (tapped && onArrow(left = false)) adventure.goOn()
                 if (firing && (onArrow(true) && adventure.canGoBack || onArrow(false) && adventure.canGoOn)) firing = false
-                if (demo) {
+                if (mentosButton(tapped)) firing = false
+                if (demo != null) {
                     val block = adventure.blocks.firstOrNull { it.alive }
                     val wall = adventure.wallStanding && adventure.strongEnough
                     firing = !adventure.dry
                     aimX = if (wall) W / 2 else block?.x ?: W / 2
                     aimY = if (wall) adventure.wallBottom + 40f else block?.y ?: 500f
                 }
+                adventure.strength = strength()
+                adventure.geyser = mentos.erupting > 0f
                 adventure.update(dt, firing, aimX, aimY)
-                shooting = firing && !adventure.dry
+                charge(adventure.hits)
+                // Cash for each crate smashed and a bigger payout for each wall, more in later worlds.
+                wallet.earn((adventure.smashed - seenSmashed) * 5L * (adventure.place + 1))
+                seenSmashed = adventure.smashed
+                if (adventure.opened > before) wallet.earn(adventure.opened * 100L)
+                shooting = adventure.geyser || firing && !adventure.dry
                 audio.play(adventure.sounds, dt)
                 saveTimer += dt
                 if (saveTimer > 5f || adventure.opened != before) { saveTimer = 0f; save() }
             }
+            State.BOSSES_MENU -> if (tapped) {
+                if (onMenu()) { goBack(); return }
+                val picked = BOSSES.indices.firstOrNull { inCard(bossCard(it)) }
+                if (picked != null && picked <= beaten) { audio.click(); startFight(picked) }
+            }
+            State.SKINS -> if (tapped) {
+                if (onMenu()) { goBack(); return }
+                val picked = SKINS.indices.firstOrNull { inCard(skinCard(it)) }
+                if (picked != null) {
+                    // Tap an owned skin to use it, or a priced one to buy and use it.
+                    if (wallet.owns(picked) || wallet.buy(picked)) { skinIndex = picked; audio.click(); save() }
+                    else audio.locked()
+                }
+            }
+            State.BOSS -> updateFight(dt, firing, tapped)
         }
+        if (mentos.update(if (playing()) dt else 0f)) audio.geyserStart()
         audio.spray(shooting)
     }
+
+    private fun updateFight(dt: Float, touching: Boolean, tapped: Boolean) {
+        val f = fight ?: return
+        var firing = touching
+        if (tapped && onMenu()) { goBack(); return }
+        if (f.won || f.lost) {
+            fightOver += dt
+            if (tapped && fightOver > 1.2f) {
+                audio.click()
+                if (f.lost) startFight(f.index) else { fight = null; state = State.BOSSES_MENU }
+            }
+            return
+        }
+        if (mentosButton(tapped)) firing = false
+        if (demo != null) {
+            val threat = f.shots.minByOrNull { it.y }
+            firing = !f.dry
+            aimX = threat?.x ?: f.x
+            aimY = threat?.y ?: f.y
+        }
+        f.strength = strength()
+        f.geyser = mentos.erupting > 0f
+        f.update(dt, firing, aimX, aimY)
+        charge(f.hits)
+        shooting = f.geyser || firing && !f.dry
+        audio.play(f.sounds, dt)
+        if (f.won || f.lost) {
+            fightOver = 0f
+            shooting = false
+            mentos.reset()
+            if (f.lost) audio.gameOver()
+            else {
+                val first = f.index == beaten
+                if (first) {
+                    beaten++
+                    adventure.reward(f.info.reward)
+                }
+                lastPrize = bossPrize(f.index, first)
+                wallet.earn(lastPrize)
+                save()
+            }
+        }
+    }
+
+    private fun startFight(index: Int) {
+        resetPower()
+        fight = BossFight(index, adventure.power).also { it.height = viewport.worldHeight }
+        state = State.BOSS
+    }
+
+    private fun startDefense() {
+        resetPower()
+        world = World()
+        state = State.PLAY
+    }
+
+    private fun resetPower() {
+        mentos.reset()
+        seenHits = 0
+        adventure.hits = 0
+    }
+
+    private fun strength() = skin.strength * if (mentos.erupting > 0f) 2f else 1f
+
+    /** Feeds new hits into the Mentos meter. */
+    private fun charge(hits: Int) {
+        if (skin.isCola) mentos.addHits(hits - seenHits)
+        seenHits = hits
+    }
+
+    private fun pourMentos(free: Boolean) {
+        if (mentos.pour(free)) audio.pour()
+    }
+
+    private fun mentosButton(tapped: Boolean): Boolean {
+        if (!skin.isCola) return false
+        if (demo != null && mentos.ready) pourMentos(free = false)
+        val on = (aimX - MENTOS_X) * (aimX - MENTOS_X) + (aimY - MENTOS_Y) * (aimY - MENTOS_Y) < 70f * 70f
+        if (!on || !Gdx.input.isTouched) return false
+        if (tapped) pourMentos(free = false)
+        return true
+    }
+
+    private fun playing() = state == State.PLAY || state == State.EXPLORE || state == State.BOSS
 
     private fun goBack() {
         audio.spray(false)
         audio.click()
         if (state == State.TITLE) { Gdx.app.exit(); return }
         if (state == State.EXPLORE) save()
-        state = State.TITLE
+        mentos.reset()
+        state = if (state == State.BOSS) State.BOSSES_MENU else State.TITLE
+        fight = null
     }
 
     private fun onSound() = aimX > W - 150f && aimY > viewport.worldHeight - 90f
@@ -164,8 +321,15 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
     private fun onArrow(left: Boolean) =
         aimY in 300f..420f && if (left) aimX < 110f else aimX > W - 110f
 
-    private fun exploreButton(h: Float) = h * 0.45f..h * 0.45f + 130f
-    private fun defenseButton(h: Float) = h * 0.29f..h * 0.29f + 130f
+    private fun button(i: Int): ClosedFloatingPointRange<Float> {
+        val bottom = viewport.worldHeight * (0.56f - i * 0.11f)
+        return bottom..bottom + 112f
+    }
+
+    // Menu cards are given as centre x, centre y.
+    private fun bossCard(i: Int) = Vector2(190f + i % 2 * 340f, viewport.worldHeight - 300f - i / 2 * 235f)
+    private fun skinCard(i: Int) = Vector2(130f + i % 3 * 230f, viewport.worldHeight - 330f - i / 3 * 290f)
+    private fun inCard(c: Vector2) = kotlin.math.abs(aimX - c.x) < 110f && kotlin.math.abs(aimY - c.y) < 110f
 
     private fun drawAdventure() {
         val a = adventure
@@ -180,7 +344,6 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         shapes.rect(-200f, 0f, W + 400f, GARDEN_Y)
         if (a.wallStanding) drawWall(theme)
         for (b in a.blocks) if (b.alive) drawBlock(b, theme)
-        shapes.setColor(0.1f, 0.5f, 0.95f, 0.85f)
         val size = 8f + (a.damage / 8f).coerceAtMost(8f)
         for (d in a.drops) drawDrop(d, size)
         for (p in a.puffs) {
@@ -188,7 +351,7 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
             else shapes.setColor(0.75f, 0.9f, 1f, p.life * 3f)
             shapes.circle(p.x, p.y, 5f + p.life * 14f, 10)
         }
-        blaster.draw(aimX, aimY, a.water, a.place, false, shooting, time)
+        drawBottle(a.water, a.place, false)
         drawBar(a.water / 100f, if (a.dry) Color.SCARLET else Color(0.25f, 0.7f, 1f, 1f), 26f)
         shapes.setColor(0f, 0.1f, 0.2f, 0.55f)
         shapes.rect(-200f, h - 250f, W + 400f, 250f)
@@ -199,15 +362,19 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         shapes.setColor(1f, 1f, 1f, 0.85f)
         if (a.canGoBack) shapes.triangle(20f, 360f, 90f, 410f, 90f, 310f)
         if (a.canGoOn) shapes.triangle(W - 20f, 360f, W - 90f, 410f, W - 90f, 310f)
+        drawMentosButton()
         shapes.end()
 
         batch.projectionMatrix = viewport.camera.combined
         batch.begin()
+        bottleLabel()
+        mentosText()
         menuText(h)
         soundText(h)
         text(PLACES[a.place].name, h - 30f, 2.6f)
         text(PLACES[a.place].areas[a.areaInPlace], h - 80f, 2f)
         text("POWER ${a.power}", h - 125f, 3.4f)
+        text("Cash $${wallet.cash}", h - 270f, 1.8f)
         val gate = a.areaInPlace == AREAS_PER_PLACE - 1
         val label = when {
             !a.wallStanding -> "Wall broken. +${GAINS[a.area]} power per hit"
@@ -218,6 +385,175 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         if (a.messageTime > 0f) text(a.message, h * 0.33f, 2.8f)
         if (a.dry) text("Empty! Refilling...", 75f, 1.8f)
         batch.end()
+    }
+
+    private fun drawBottle(water: Float, tier: Int, soaking: Boolean) {
+        blaster.draw(aimX, aimY, water, tier, soaking, shooting, time, skin, mentos.pouring)
+    }
+
+    /** The lettering on the cola label, turned to lie along the bottle. */
+    private fun bottleLabel(
+        x: Float = NOZZLE_X, y: Float = NOZZLE_Y, scale: Float = 0.75f,
+        angle: Float = MathUtils.atan2(aimY - NOZZLE_Y, aimX - NOZZLE_X) * MathUtils.radiansToDegrees,
+        cola: Boolean = skin.isCola,
+    ) {
+        if (!cola) return
+        batch.transformMatrix.idt().translate(x, y, 0f).rotate(0f, 0f, 1f, angle).scale(scale, scale, 1f)
+        batch.transformMatrix = batch.transformMatrix
+        font.data.setScale(1.35f)
+        font.color = Color.WHITE
+        layout.setText(font, "Coca-Cola")
+        font.draw(batch, layout, -110f - layout.width / 2, layout.height / 2)
+        batch.transformMatrix = batch.transformMatrix.idt()
+    }
+
+    private fun drawMentosButton() {
+        if (!skin.isCola) return
+        shapes.setColor(0f, 0.1f, 0.2f, 0.7f)
+        shapes.circle(MENTOS_X, MENTOS_Y, 66f)
+        shapes.color = if (mentos.ready) Color.valueOf("e41e26") else Color.GRAY
+        shapes.circle(MENTOS_X, MENTOS_Y, 56f + if (mentos.ready) sin(time * 8f) * 5f else 0f)
+        shapes.color = Color.WHITE
+        shapes.circle(MENTOS_X, MENTOS_Y + 12f, 20f)
+        shapes.setColor(0f, 0f, 0f, 0.5f)
+        shapes.rect(MENTOS_X - 55f, MENTOS_Y - 90f, 110f, 14f)
+        shapes.color = Color.WHITE
+        val level = if (mentos.erupting > 0f) mentos.erupting / GEYSER_TIME else mentos.charge
+        shapes.rect(MENTOS_X - 55f, MENTOS_Y - 90f, 110f * level, 14f)
+    }
+
+    private fun mentosText() {
+        if (!skin.isCola || !playing()) return
+        font.data.setScale(1.4f)
+        font.color = Color.WHITE
+        font.draw(batch, "MENTOS", MENTOS_X - 40f, MENTOS_Y - 18f)
+    }
+
+    private fun drawFight() {
+        val f = fight ?: return
+        val h = viewport.worldHeight
+        ScreenUtils.clear(Color.valueOf(BOSS_SKIES[f.index]))
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        shapes.projectionMatrix = viewport.camera.combined
+        shapes.begin(ShapeType.Filled)
+        shapes.setColor(0f, 0f, 0f, 0.35f)
+        shapes.rect(-200f, 0f, W + 400f, GARDEN_Y)
+        if (!f.won) bossArt.draw(f.index, f.x, f.y, f.info.radius, time, f.hit > 0f && (time * 14f).toInt() % 3 == 0, f.enraged)
+        for (s in f.shots) {
+            shapes.setColor(1f, 0.35f, 0.1f, 0.6f)
+            shapes.circle(s.x, s.y, SHOT_RADIUS + sin(time * 20f) * 4f)
+            shapes.setColor(1f, 0.85f, 0.2f, 1f)
+            shapes.circle(s.x, s.y, SHOT_RADIUS * 0.6f)
+        }
+        for (d in f.drops) drawDrop(d, 9f)
+        for (p in f.puffs) {
+            if (p.steam) shapes.setColor(1f, 0.85f, 0.5f, p.life * 2f) else shapes.setColor(1f, 1f, 1f, p.life * 3f)
+            shapes.circle(p.x, p.y, 5f + p.life * 14f, 10)
+        }
+        drawBottle(f.water, 0, false)
+        drawBar(f.water / 100f, if (f.dry) Color.SCARLET else Color(0.25f, 0.7f, 1f, 1f), 26f)
+        drawBar((f.hp / f.info.hp).coerceAtLeast(0f), if (f.enraged) Color.SCARLET else Color.LIME, h - 150f)
+        shapes.color = Color.SCARLET
+        for (i in 0 until f.hearts) {
+            val x = 50f + i * 58f
+            shapes.circle(x - 11f, 352f, 14f)
+            shapes.circle(x + 11f, 352f, 14f)
+            shapes.triangle(x - 24f, 347f, x + 24f, 347f, x, 318f)
+        }
+        drawMentosButton()
+        if (f.won || f.lost) {
+            shapes.setColor(0f, 0.05f, 0.15f, 0.7f)
+            shapes.rect(-200f, 0f, W + 400f, h)
+        }
+        shapes.end()
+
+        batch.projectionMatrix = viewport.camera.combined
+        batch.begin()
+        if (!f.won && !f.lost) { bottleLabel(); mentosText() }
+        menuText(h)
+        soundText(h)
+        text(f.info.name, h - 80f, 3f)
+        if (f.age < 2f) text("BOSS ${f.index + 1}: ${f.info.name}!", h * 0.42f, 3f)
+        if (f.dry) text("Empty! Refilling...", 75f, 1.8f)
+        if (f.won) {
+            text("YOU BEAT ${f.info.name.uppercase()}!", h * 0.62f, 3.4f)
+            text("You got $$lastPrize", h * 0.52f, 2.8f)
+            text("Tap to continue", h * 0.40f, 2.4f)
+        }
+        if (f.lost) {
+            text("SOAKED OUT!", h * 0.6f, 4f)
+            text("Tap to try again", h * 0.45f, 2.6f)
+        }
+        batch.end()
+    }
+
+    private fun drawBossMenu() {
+        val h = viewport.worldHeight
+        startMenu()
+        for (i in BOSSES.indices) {
+            val c = bossCard(i)
+            if (i < beaten) shapes.color = Color.valueOf("2f7d4f") else shapes.color = Color.valueOf(if (i == beaten) "2a63a8" else "333a4d")
+            shapes.rect(c.x - 150f, c.y - 110f, 300f, 220f)
+            if (i <= beaten) bossArt.draw(i, c.x, c.y + 8f, 52f, time, false, false)
+        }
+        shapes.end()
+        batch.begin()
+        menuText(h)
+        soundText(h)
+        text("BOSS BATTLES", h - 80f, 3.4f)
+        for (i in BOSSES.indices) {
+            val c = bossCard(i)
+            cardText(if (i <= beaten) BOSSES[i].name else "LOCKED", c.x, c.y - 72f, 1.8f)
+            if (i < beaten) cardText("BEATEN", c.x, c.y + 100f, 1.4f)
+        }
+        batch.end()
+    }
+
+    private fun drawSkins() {
+        val h = viewport.worldHeight
+        startMenu()
+        for (i in SKINS.indices) {
+            val c = skinCard(i)
+            shapes.color = if (i == skinIndex) Color.GOLD else Color.valueOf("333a4d")
+            shapes.rect(c.x - 108f, c.y - 135f, 216f, 270f)
+            shapes.color = Color.valueOf(if (i <= beaten) "2a4a78" else "20242f")
+            shapes.rect(c.x - 100f, c.y - 127f, 200f, 254f)
+            blaster.draw(c.x, h, 100f, 0, false, false, time, SKINS[i], 0f, c.x, c.y + 82f, 0.62f)
+        }
+        shapes.end()
+        batch.begin()
+        menuText(h)
+        soundText(h)
+        text("BOTTLE SKINS", h - 80f, 3.4f)
+        text("Cash $${wallet.cash}  (pretend money)", h - 140f, 1.8f)
+        for (i in SKINS.indices) {
+            val c = skinCard(i)
+            bottleLabel(c.x, c.y + 82f, 0.62f, 90f, SKINS[i].isCola)
+            cardText(SKINS[i].name, c.x, c.y - 62f, 1.6f)
+            cardText("x${SKINS[i].strength} damage", c.x, c.y - 86f, 1.2f)
+            val tag = when {
+                i == skinIndex -> "IN USE"
+                wallet.owns(i) -> "OWNED"
+                else -> "$${SKINS[i].price}"
+            }
+            cardText(tag, c.x, c.y - 106f, 1.4f)
+        }
+        batch.end()
+    }
+
+    private fun startMenu() {
+        ScreenUtils.clear(0.07f, 0.1f, 0.2f, 1f)
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        shapes.projectionMatrix = viewport.camera.combined
+        batch.projectionMatrix = viewport.camera.combined
+        shapes.begin(ShapeType.Filled)
+    }
+
+    private fun cardText(value: String, centre: Float, y: Float, scale: Float) {
+        font.data.setScale(scale)
+        font.color = Color.WHITE
+        layout.setText(font, value)
+        font.draw(batch, layout, centre - layout.width / 2, y)
     }
 
     private fun drawScenery(place: Int, h: Float) {
@@ -325,26 +661,26 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
             if (p.steam) shapes.setColor(1f, 1f, 1f, p.life * 2f) else shapes.setColor(0.2f, 0.6f, 1f, p.life * 2f)
             shapes.circle(p.x, p.y, 6f + p.life * 16f, 12)
         }
-        blaster.draw(aimX, aimY, world.water, 0, world.soak > 0f, shooting, time)
+        drawBottle(world.water, 0, world.soak > 0f)
         drawHud(h)
+        if (state == State.PLAY) drawMentosButton()
         if (state != State.PLAY) {
             shapes.setColor(0f, 0.1f, 0.25f, 0.65f)
             shapes.rect(-200f, 0f, W + 400f, h)
         }
         if (state == State.TITLE) {
             shapes.setColor(0.15f, 0.55f, 0.95f, 1f)
-            for (button in listOf(exploreButton(h), defenseButton(h))) {
-                shapes.rect(100f, button.start, W - 200f, button.endInclusive - button.start)
-            }
+            for (i in 0..3) shapes.rect(100f, button(i).start, W - 200f, 112f)
         }
         shapes.end()
         drawText(h)
     }
 
     private fun drawDrop(d: Drop, size: Float) {
-        shapes.setColor(0.1f, 0.5f, 0.95f, 0.45f)
+        val stream = Color.valueOf(skin.stream)
+        shapes.setColor(stream.r, stream.g, stream.b, 0.45f)
         shapes.rectLine(d.x - d.vx * 0.022f, d.y - d.vy * 0.022f, d.x, d.y, size * 1.3f)
-        shapes.setColor(0.1f, 0.55f, 1f, 0.95f)
+        shapes.setColor(stream.r, stream.g, stream.b, 0.95f)
         shapes.circle(d.x, d.y, size, 12)
         shapes.setColor(0.85f, 0.96f, 1f, 0.9f)
         shapes.circle(d.x - size * 0.3f, d.y + size * 0.3f, size * 0.35f, 8)
@@ -414,6 +750,8 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         batch.projectionMatrix = viewport.camera.combined
         batch.begin()
         if (state != State.TITLE) {
+            bottleLabel()
+            mentosText()
             text("SCORE ${world.score}   WAVE ${world.wave}", h - 90f, 2.8f)
             if (state == State.PLAY) menuText(h)
         }
@@ -421,18 +759,21 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         if (world.dry && world.soak <= 0f) text("Empty! Refilling...", 75f, 1.8f)
         when (state) {
             State.TITLE -> {
-                text("SPLASH PATROL", h * 0.78f, 5f)
-                text("Hold to squirt. Lift to refill.", h * 0.69f, 2.4f)
-                text("EXPLORE WORLDS", exploreButton(h).start + 100f, 3f)
-                text("Power ${adventure.power}", exploreButton(h).start + 45f, 2f)
-                text("GARDEN DEFENSE", defenseButton(h).start + 100f, 3f)
-                text("Best $best", defenseButton(h).start + 45f, 2f)
+                text("SPLASH PATROL", h * 0.82f, 5f)
+                text("Hold to squirt. Lift to refill.", h * 0.74f, 2.4f)
+                val titles = listOf("EXPLORE WORLDS", "BOSS BATTLES", "GARDEN DEFENSE", "BOTTLE SKINS")
+                val notes = listOf("Power ${adventure.power}", "Beaten $beaten of ${BOSSES.size}", "Best $best", "${skin.name}  |  $${wallet.cash}")
+                for (i in 0..3) {
+                    text(titles[i], button(i).start + 90f, 2.8f)
+                    text(notes[i], button(i).start + 38f, 1.8f)
+                }
             }
-            State.EXPLORE -> Unit
+            State.EXPLORE, State.BOSS, State.BOSSES_MENU, State.SKINS -> Unit
             State.PAUSED -> text("Paused. Tap to resume", h * 0.55f, 3f)
             State.OVER -> {
                 text("GARDEN SCORCHED!", h * 0.62f, 4f)
                 text("Score ${world.score}     Best $best", h * 0.52f, 2.8f)
+                text("You got $$lastPrize", h * 0.46f, 2.4f)
                 text("Tap to play again", h * 0.40f, 2.6f)
             }
             State.PLAY -> if (world.banner > 0f) text("WAVE ${world.wave}", h * 0.6f, 5f)
@@ -457,6 +798,11 @@ class SplashGame(private val demo: Boolean = false) : ApplicationAdapter() {
         audio.dispose()
     }
 }
+
+private const val MENTOS_X = W - 80f
+private const val MENTOS_Y = 170f
+
+private val BOSS_SKIES = listOf("5a2b26", "1f4a3a", "7fa6d6", "5b4a3a", "2c3350", "4a1414", "33405c", "150a2e")
 
 private class Theme(val sky: Color, val ground: Color, val block: Color, val edge: Color)
 
